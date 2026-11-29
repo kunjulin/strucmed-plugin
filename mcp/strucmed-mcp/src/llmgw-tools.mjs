@@ -44,7 +44,7 @@ export const LLMGW_TOOLS = [
       model: str('TempHtml 別名（例如 nemotron35）或閘道模型 id；qwen 系列已列落日，只供既有表單比對用（W_LLM_MODEL_SUNSET）'), prompt: str('使用者訊息（≤ 8000 字；不要放真實病人資料）'),
       system: str('system 訊息（選填）'), max_tokens: { type: 'number', description: '回答上限（預設 512，最多 1024）' },
       temperature: { type: 'number', description: '預設 0.2' }, thinking: { type: 'boolean', description: '思考模式：對以 enable_thinking 切換的 Nemotron-3.5-Super-VL、Gemma-4-31b、Qwen3.6（落日模型）有效，其他模型忽略。沒給時 Nemotron、Gemma 4 依別名決定（tnemotron35、tgemma4_31b 系列＝思考），其餘為 false' },
-      reasoning_effort: { type: 'string', enum: ['low', 'medium', 'high'], description: '思考強度（選填，思考開啟時才有作用）：Gemma-4-31b 送 reasoning_effort；Nemotron-3.5-Super-VL 的 medium 加 medium_effort、low 再加 thinking_token_budget、high 只開思考。沒給時依別名的後綴；其他模型忽略' } } },
+      reasoning_effort: { type: 'string', enum: ['low', 'medium', 'high'], description: '思考強度（選填，思考開啟時才有作用）：Gemma-4-31b 送 reasoning_effort，但上游只當提示詞引導、對思考量沒有可靠的作用（院內 2026-11-29 實測）；Nemotron-3.5-Super-VL 的 medium 加 medium_effort、low 再加 thinking_token_budget、high 只開思考。沒給時依別名的後綴；其他模型忽略' } } },
     async handler({ model, prompt, system, max_tokens, temperature, thinking, reasoning_effort }) {
       const ws = store.workspace();
       const cache = policy.loadCache(ws);

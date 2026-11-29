@@ -144,7 +144,8 @@ export const GATEWAY_MODEL_MAX_BYTES = { 'Nemotron-3.5-Super-VL': 8 * 1024 * 102
 // 思考強度（平台 TempHtml.js 20261127，依醫科 2026-11-26 提供的參數）：思考代號的後綴 → 送給 Gateway 的額外參數。
 // 思考開關一律是 chat_template_kwargs.enable_thinking；沒有後綴或 Nemotron 的 -high 只開思考。
 //   Nemotron：思考長度「只開思考 > 加 medium_effort > 關閉」，thinking_token_budget 再強制限制長度
-//   Gemma 4 31B：reasoning_effort low／medium／high；上游不支援 thinking_token_budget
+//   Gemma 4 31B：reasoning_effort low／medium／high；上游不支援 thinking_token_budget。
+//     醫科 2026-11-29：reasoning_effort 在上游是提示詞引導，不強制控制思考量，實測三個值看不出差別；照舊送出（無害）
 export const NEMOTRON_LOW_THINKING_BUDGET = 512;
 export function thinkingParams(gatewayModel, thinking, effort) {
   const id = String(gatewayModel || '').toLowerCase();
