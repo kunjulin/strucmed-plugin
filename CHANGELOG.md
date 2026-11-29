@@ -14,7 +14,25 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.20.1（MCP 2.23.1）— 2026-11-29：Gemma 4 31B 的後綴不能調思考長短（說明更正）
+
+尚未發佈。
+
+依據：院內 2026-11-29 以測試表單實測，`tnemotron35-low`／`-medium`／`-high` 的思考內容有差別，`tgemma4_31b-low`／`-medium`／`-high` 看不出差別。醫科同日回覆：`reasoning_effort` 在上游是以提示詞引導，不強制控制思考量，Gemma 4 的官方文件也沒有控制思考量的方法；思考長度上限的參數要較新的 vLLM，上游目前的版本不支援。
+
+**行為沒有改**：代號、檢查規則、`llmgateway_chat_test` 送出的參數都與 3.19.0 相同（Gemma 4 照舊送 `reasoning_effort`，無害，上游日後支援時不必改）。
+
+**說明更正**
+- `references/ModelWhitelist.md`：Gemma 4 的三個後綴實際只差 temperature，不能控制思考長短；建議表由「要調整思考強度的推理」改為「`nemotron35` 系列不合用時的替代（思考只能開或關）」。要調思考長短用 `tnemotron35` 系列。
+- `references/PromptPatterns.md`、`llmgateway_chat_test` 的 `reasoning_effort` 參數說明同步。
+
+**測試**：沒有新增測試（只改說明文字與版號）。
+
+---
+
 ## 3.20.0（MCP 2.23.0）— 2026-11-28：EXAMDATA 新增 GetValueByItem（一次帶出多種檢查的最新報告）
+
+發佈（2026-11-28）：strucmed-plugin `a335f47`（已推送 main；發佈樹由本 repo `8f7f5a8` 產生）。發佈時：`release-plugin.mjs` ok、251 檔、掃描無發現；`claude plugin validate . --strict` 通過；發佈樹 `node --test`（Windows）361 項：355 過、4 失敗、2 略過，失敗的 4 項同上（Windows 環境問題）。tag：strucmed-plugin `v3.20.0`（→ `a335f47`）、本 repo `v3.20.0-src`（`8f7f5a8`）；GitHub Release「strucmed 3.20.0（MCP 2.23.0）：EXAMDATA 新增 GetValueByItem」。同日自市集更新本機（3.16.0 → 3.20.0），以 stdio 啟動安裝版 MCP（`strucmed-mcp` 2.23.0）呼叫 `formula_check`：`GetValueByItem(N73-060)`、`(N73-085A)` 只有 `W_PATIENT_DATA_READ`；`GetValueByItem()` 回 `W_HISQUERY_VALUE`；加 `InItem` 回 `W_HISQUERY_METHOD`；兩行 `InItem` 的 HISQUERY 回 `W_HISQUERY_PREFER_BYITEM`、改寫成 `GetValueByItem` 後沒有；舊版 2.19.0 同一條回 `E_HISQUERY_SYNTAX`。尚未：在新的對話工作階段實測（當時 CLI 登入過期，`claude -p` 無法執行）。
 
 依據：醫科工程師 2026-11-28 說明新增 `EXAMDATA.<搜尋條件>.GetValueByItem(收費代碼)`，只回該代碼最新一筆；`InItem` 是搜尋條件，每行各呼叫一次檢查報告 package，`GetValueByItem` 在搜尋條件相同時只呼叫一次，其餘各行沿用第一次抓出的資料。GitBook「EXAMDATA 檢查報告」同日更新（change request #1292、#1293，含核醫以 `HISQUERY` 逐行帶出 N73-060 等十項的範例）。「計算式 HIS 參照」其他子頁自 3.16.1 核對後沒有更新。
 

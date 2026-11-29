@@ -14,7 +14,7 @@
 
 **只經 Gateway 的模型**（`nemotron35` 系列，平台 20261124）：醫科管控端點要金鑰、不回 CORS，金鑰只放 LlmGateway 伺服器，前端沒有直連端點。站台沒有啟用 Gateway 時 `LLMQUERY` 顯示「這個模型只能經院內 LLM Gateway 使用」、不送出（不會改用別的模型），`LLMvision`／`LLMATTACH` 改用預設 `gemma3:12b`。舊站 `/go/`（HIS「AI小助手」視窗開的 `/go/temp2.html`）以平台 `deploy/go-*` 同步：`nemotron35` 系列 2026-11-22 起、`gemma4_31b` 系列與新的思考強度 2026-11-28 起可用於 `LLMQUERY`／`LLMvision`，`/go` 沒有 `LLMATTACH`。`formula_check`／`form_validate` 回 `W_LLM_MODEL_GATEWAY_ONLY` 提醒。`tnemotron35` 的後綴同時調**回答的變化程度與思考長短**（平台 20261127 起；之前只調 temperature）：temperature `-low` 0.1、`-medium` 0.3、`tnemotron35`／`-high` 0.5；思考長度 `tnemotron35`／`-high` 最長（只開思考），`-medium` 較短（加 `medium_effort`），`-low` 最短（再加思考長度上限 512 token）。`-low` 每次最一致、思考最短，適合擷取與固定格式；`-high` 與不加後綴相同。`max_tokens` 16000；上下文約 262K（262,144 token）；一次請求上限 8 MiB。思考過程顯示在結果欄位旁的思考框，欄位只寫入最後的回答。
 
-**Gemma 4 31B**（`gemma4_31b` 系列，平台 20261127）：與 Nemotron 掛在同一個管控端點，同樣只經 Gateway（`W_LLM_MODEL_GATEWAY_ONLY`），沒有 Gateway 時的行為相同。`gemma4_31b` 不思考；`tgemma4_31b` 思考（強度用模型預設）；`tgemma4_31b-low`／`-medium`／`-high` 思考並指定強度（`reasoning_effort`），temperature 同樣是 0.1／0.3／0.5。上下文 65,536 token（比 Nemotron 的 262K 小很多，長篇病歷與長文件仍用 `nemotron35`）；`max_tokens` 16000；一次請求上限 8 MiB。`gemma4_31b`／`tgemma4_31b` 是 2026-09 移除過的舊代號，平台沿用同一組名稱：**站台還沒更新到 20261127 時，這些代號會被靜默改用預設模型**。院內 LVAIW 的 `/strucmed` 與 `/go` 已於 2026-11-28 更新並實測（LlmGateway 逐筆紀錄確認送到 `Gemma-4-31b`）；其他站台要有白名單快取且清單內有 `Gemma-4-31b` 才建議使用，並請使用者在編輯器預覽實跑一次確認。
+**Gemma 4 31B**（`gemma4_31b` 系列，平台 20261127）：與 Nemotron 掛在同一個管控端點，同樣只經 Gateway（`W_LLM_MODEL_GATEWAY_ONLY`），沒有 Gateway 時的行為相同。`gemma4_31b` 不思考；`tgemma4_31b` 思考（強度用模型預設）；`tgemma4_31b-low`／`-medium`／`-high` 也是思考，temperature 同樣是 0.1／0.3／0.5。**Gemma 4 的後綴不能控制思考長短**：平台會送出 `reasoning_effort`，但上游只把它當提示詞引導，不強制控制思考量（院內 2026-11-29 實測三個強度看不出差別，醫科同日確認；思考長度上限的參數上游目前也不支援）。所以三個後綴實際只差回答的變化程度，要思考短就用不思考的 `gemma4_31b`，要能調思考長短用 `tnemotron35` 系列。上下文 65,536 token（比 Nemotron 的 262K 小很多，長篇病歷與長文件仍用 `nemotron35`）；`max_tokens` 16000；一次請求上限 8 MiB。`gemma4_31b`／`tgemma4_31b` 是 2026-09 移除過的舊代號，平台沿用同一組名稱：**站台還沒更新到 20261127 時，這些代號會被靜默改用預設模型**。院內 LVAIW 的 `/strucmed` 與 `/go` 已於 2026-11-28 更新並實測（LlmGateway 逐筆紀錄確認送到 `Gemma-4-31b`）；其他站台要有白名單快取且清單內有 `Gemma-4-31b` 才建議使用，並請使用者在編輯器預覽實跑一次確認。
 
 `LLMATTACH`（附件容器，flag `attachBox`）的內建代號是 LLMvision 的代號再加 `tnemotron35`、`tgemma4_31b`（思考）；用 `nemotron35`／`tnemotron35`、`gemma4_31b`／`tgemma4_31b` 時平台送出前以 8 MiB 檢查（影像與 PDF 頁面影像都算），超過就擋下；**不在代號表的名稱不會被改成預設**，經 LlmGateway 時原樣當模型 id 送出（`W_LLM_MODEL_PASSTHROUGH`）。所以還沒有代號的新模型，直接寫 `llmgateway_models` 回傳的 id，大小寫要完全相同；有白名單快取時會檢查存在、狀態與視覺能力。直連（沒有 Gateway）時未知名稱改用預設；院外站台用使用者在設定畫面選的模型。
 
@@ -48,13 +48,13 @@
 | 醫療影像（LLMvision） | `medgemma` | `medgemma:4b_vision` |
 | 短句翻譯、簡單整理 | `gemma3_12b`（`tw` 也夠用，但閘道把 gemma2 標 deprecated 時會回 `E_LLM_MODEL_DEPRECATED`，以快取為準） | `gemma3:12b` |
 | 低延遲簡短任務、LLM 控制項 | 空字串（預設） | `llama3.1:8b-instruct-q8_0` |
-| 要調整思考強度的推理；`nemotron35` 系列不合用時的替代 | `tgemma4_31b-low`／`-medium`／`-high`（不思考用 `gemma4_31b`）。**白名單快取有 `Gemma-4-31b` 才用**；上下文只有 65K | `Gemma-4-31b` |
+| `nemotron35` 系列不合用時的替代（思考只能開或關，後綴不能調思考長短） | `gemma4_31b`（不思考）、`tgemma4_31b`（思考；固定格式用 `tgemma4_31b-low`，差別只在 temperature）。**白名單快取有 `Gemma-4-31b` 才用**；上下文只有 65K | `Gemma-4-31b` |
 | **不得新用** | 落日模型（§5，qwen 系列） | — |
 | 避免 | `math`（gemma2）、`ph4`（視金鑰）、已移除的 `gemma3_27b`、`medgemma:27b` | — |
 
 **用 `nemotron35`、`gemma4_31b` 系列的前提**（每次建議都要講）：只經院內 LLM Gateway（`W_LLM_MODEL_GATEWAY_ONLY`）。站台沒有啟用 Gateway 時 `LLMQUERY` 不送出、`LLMvision`／`LLMATTACH` 改用預設 `gemma3:12b`；舊站 `/go/`（AI小助手）2026-11-28 起也有這兩個系列的 `LLMQUERY`／`LLMvision` 代號，沒有 `LLMATTACH`；院外站台忽略巨集指定的院內模型代號，改用使用者在設定畫面選的院外模型（§6）。
 
-Gemma 4 31B 的代號（`gemma4_31b` 系列）自平台 20261127 起可用，預設建議仍是 `nemotron35` 系列；院內 2026-11-28 已實測文字回答（`/strucmed`、AI小助手）與 LlmGateway Playground 讀影像；`reasoning_effort` 的效果、表單內 `LLMvision`／`LLMATTACH` 尚未實測，不要對使用者保證效果。
+Gemma 4 31B 的代號（`gemma4_31b` 系列）自平台 20261127 起可用，預設建議仍是 `nemotron35` 系列；院內 2026-11-28 已實測文字回答（`/strucmed`、AI小助手）與 LlmGateway Playground 讀影像；2026-11-29 實測思考開關有作用、`reasoning_effort` 對思考量沒有可靠的作用（§1）；表單內 `LLMvision`／`LLMATTACH` 尚未實測，不要對使用者保證效果。
 
 ## 4. 試跑（選用）
 
