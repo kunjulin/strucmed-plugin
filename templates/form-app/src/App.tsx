@@ -4,11 +4,24 @@ import AppLayout from './components/AppLayout'
 import { UserInfo } from './types'
 import { isLocalStorageAvailable } from './services/storage'
 import { exitApp } from './services/exitHandler'
+import { ensureGatewayToken, gatewayEnabled, getGatewayError, retryGatewayAuth } from './services/llmgw'
 import './App.css'
 
 function App() {
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
   const [storageAvailable, setStorageAvailable] = useState<boolean>(true)
+  // LlmGateway 授權：開 APP 時先取得（或轉頁授權），失敗不擋 APP 登入，只有表單內的 AI 功能不能用
+  const [gatewayChecking, setGatewayChecking] = useState<boolean>(gatewayEnabled())
+  const [gatewayError, setGatewayError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!gatewayEnabled()) return;
+    void ensureGatewayToken().then(redirecting => {
+      if (redirecting) return;
+      setGatewayError(getGatewayError());
+      setGatewayChecking(false);
+    });
+  }, []);
 
   // 啟動時檢查 sessionStorage 是否可用（token 只存在本分頁）
   useEffect(() => {
@@ -49,8 +62,18 @@ function App() {
     );
   }
 
+  if (gatewayChecking) {
+    return <div className="app"><p className="loading">LLM Gateway 授權中…</p></div>;
+  }
+
   return (
     <div className="app">
+      {gatewayError && (
+        <div className="gateway-error" role="alert">
+          LLM Gateway 授權失敗：{gatewayError}（表單內的 AI 功能不能用）
+          <button type="button" onClick={retryGatewayAuth}>重新授權</button>
+        </div>
+      )}
       {userInfo ? (
         <AppLayout userInfo={userInfo} />
       ) : (

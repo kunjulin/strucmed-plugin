@@ -58,7 +58,14 @@ allowed-tools: Read, Write, Edit, AskUserQuestion, Task, Bash(node *), Bash(npm 
    - **建議 H1（既有 struNote）**：struNote 會依清單的 `noPatient` 標示、不要求病歷號。H0／H2 產生的 APP 目前沿用同一個病歷號欄位（範本 `templates/form-app/` 尚未依 `noPatient` 免填），開表單前仍要在欄位填值；平台會忽略這個值，但**不要輸入真實病歷號**。使用者仍要 H0／H2 時把這一點寫進計畫與交付。
    - 計畫與交付都要寫明：struNote 不需病歷號、平台以保留代碼開啟；紀錄只有填寫者本人查得到、下載得到（查詢須帶 `sheetid`，資料下載只含本人的紀錄），目前無法彙整他人的紀錄；不要用倉儲以病歷號查詢這類紀錄；不能從 HIS 開啟存檔。
    - **多筆紀錄（`recNo`）**：struNote 的表單清單與產生的 APP 都不帶 `recNo`，每人每張表單只有一筆（重開會載入並覆寫同一筆；`W_NOPATIENT_AUTOLOAD` 沒開時是空白並覆寫）。使用者要同一張表單存多筆時，**先建議 struNote 的應用紀錄清單**（`references/AppBuildWorkflow.md` §2b）：表單設 `options.app_list`（`edit-form` 改版或 `form_update_meta`），上架後給 `<站台>/note/?app=<範本ID>`，不必產生 APP。一定要自製 APP 時，由 APP 以 `GET api/v2/forms/{id}/page?recNo=<鍵>` 開啟（英數字與 `_`、`.`、`-`，最多 64 字；帶 `recNo` 一律載入既有紀錄，只認完全相同的鍵）；scaffold 不產生這段，列為待辦，不要自行編一個未登錄的取值規則寫進程式。
-4. **H0／H2**：寫 `<workspace>/.strucmed/plans/<slug>/app-plan.md`「## 應用程式計畫」→ ▶ **G4**（`AskUserQuestion` 核准／要求修改／取消）→ 核准後 `verify-plan.mjs prepare` → 寫 `config.json` → `Task(app-builder)` 執行 scaffold → 本 skill 在輸出目錄 `npm install`、`npm run build`、`check-app-dist.mjs dist`（不通過不交付）；H0 再 `docker compose build && docker compose up -d`（映像只裝入這份 dist，容器內不跑 npm）。
-5. **交付**：輸出目錄、`docker compose` 指令（H0）或 `dist/` 交平台（H2）、待辦（存檔白名單、LlmGateway APP 登記（PKCE））。
+4. **H0／H2**：寫 `<workspace>/.strucmed/plans/<slug>/app-plan.md`「## 應用程式計畫」→ ▶ **G4**（`AskUserQuestion` 核准／要求修改／取消）→ 核准後 `verify-plan.mjs prepare` → 寫 `config.json` → `Task(app-builder)` 執行 scaffold → 本 skill 在輸出目錄 `npm install`、`npm run build`（含型別檢查）、`check-app-dist.mjs dist`（不通過不交付）；H0 再 `docker compose build && docker compose up -d`（映像只裝入這份 dist，容器內不跑 npm）。
+4b. **擴充**（`references/AppBuildWorkflow.md` §4b、§4c；需求訪談時一次問完）：
+   - **LLM／語音按鈕（H0）**：只登記 LlmGateway APP 不會生效。要使用者提供 App ID，寫進 `config.json` 的 `llmGateway.clientId`，APP 才會以 PKCE 取得使用者本人的 token。沒有 App ID 時計畫寫明「LLM 按鈕不能用」並列入待辦。App ID 不是金鑰；金鑰、密碼、client secret 一律不收。
+   - **面板**：表單自己不能呼叫外部 API。要查外部資料帶入欄位、或一鍵執行幾個巨集時，在 `src/panels/` 寫面板，只透過表單橋接（`bridge`）讀寫表單。客製程式只放 `src/panels/`，不改範本的其他檔案。
+   - **欄位對應**：itemid 由 `form_fields`／`online_template_get` 查出來，只寫在 `config.json` 的 `panels.<範本 ID>.fields`，不憑記憶、不寫死在程式。
+   - **額外代理（H0）**：面板要連站台以外的服務時用 `config.json` 的 `proxies`，只開放要用的路徑。
+   - **埠**：預設只綁本機；要給區網內其他裝置用才設 `bind: "0.0.0.0"`，計畫寫明理由。
+4c. **改版**：計畫升 Revision 重新核准 → 改 `config.json` → `Task(app-builder)`（已有目錄時它用 `--update`：保留 `src/panels/` 與手動改過的檔案）。回報的 `kept_modified` 要告訴使用者；`--force` 要使用者同意才用。
+5. **交付**：輸出目錄、`docker compose` 指令（H0）或 `dist/` 交平台（H2）、面板檔案與欄位對應表（有面板時）、待辦（存檔白名單、LlmGateway APP 登記與 App ID、`kept_modified`）。
 
-不做：不在 app 內放任何帳密或 token；不產生 H3（外部 Origin）；`check-app-dist` 有 findings 時不交付。
+不做：不在 app 的檔案與建置輸出放任何帳密、金鑰或 token（使用者本人登入與授權後的 token 只在該分頁的 sessionStorage）；不產生 H3（外部 Origin）；`check-app-dist` 有 findings 時不交付；不直接改產生出來的 `app.config.json`、`nginx.conf`、`compose.yaml`（改 `config.json` 重新產生）。

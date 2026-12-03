@@ -89,15 +89,6 @@ const BarcodeScanner = ({ onScan, onClose }: BarcodeScannerProps) => {
       try {
         if (!videoRef.current) return;
         
-        // 使用後鏡頭（環境相機）
-        const constraints = {
-          video: { 
-            facingMode: 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        };
-
         // 解碼成功回調
         const onDecodeSuccess = (result: any) => {
           // 使用 scannedRef 避免多次觸發
@@ -131,7 +122,7 @@ const BarcodeScanner = ({ onScan, onClose }: BarcodeScannerProps) => {
         // 開始從視頻設備解碼
         try {
           // 儲存媒體流以便之後能夠釋放
-          const result = await reader.decodeFromVideoDevice(
+          await reader.decodeFromVideoDevice(
             undefined, // 使用默認設備
             videoRef.current, 
             onDecodeSuccess

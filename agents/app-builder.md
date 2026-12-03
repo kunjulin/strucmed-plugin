@@ -21,8 +21,8 @@ tools: Read, Bash(node *)
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold-form-app.mjs" --config <config.json> --out <輸出目錄>
    ```
-   輸出目錄已存在且非空時不要加 `--force`，回報讓 skill 決定。
-4. 檢查結果：`unresolved_placeholders` 必須為空；`app.config.json` 不含 token、密碼、病歷號；H0 的 `compose.yaml` 的 `UPSTREAM` 是 https。
+   輸出目錄已存在且非空時（改版）加 `--update`：它保留 `src/panels/` 與手動改過的範本檔。**不要加 `--force`**；scaffold 回 `dropped_keys` 或需要 `--force` 時回 `Blocked`，讓 skill 問使用者。
+4. 檢查結果：`unresolved_placeholders` 必須為空；`app.config.json` 不含 token、密碼、病歷號；H0 的 `compose.yaml` 的 `UPSTREAM` 是 https、埠的綁定與計畫一致（預設 `127.0.0.1`）；`extra_proxies` 與計畫的「額外代理」一致；`llm_gateway_callback` 與計畫的回呼網址一致。
 5. 回覆。
 
 ## 回覆格式
@@ -31,9 +31,13 @@ Status: Ready|Blocked
 Out: <輸出目錄>
 Files: <數量>
 Hosting: H0|H2
+Mode: create|update
+Kept-Modified: <無，或 scaffold 回傳的 kept_modified>
+Preserved: <無，或 scaffold 回傳的 preserved>
+Warnings: <無，或 scaffold 回傳的 warnings>
 Next: <scaffold 回傳的 next 指令，逐行>
 Issues: <無，或條列>
 ```
 
 ## 不做
-不執行 `npm install`／`npm run build`／`docker`；不呼叫任何 `online_*`、`llmgateway_*`；不修改範本目錄 `templates/form-app/`；不把 `config.json` 以外的內容寫進輸出目錄。
+不執行 `npm install`／`npm run build`／`docker`；不呼叫任何 `online_*`、`llmgateway_*`；不修改範本目錄 `templates/form-app/`；不把 `config.json` 以外的內容寫進輸出目錄；不寫面板程式（`src/panels/` 由 skill 在 scaffold 之後處理）。

@@ -3,19 +3,19 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-29T12:21:58.048Z",
+    "timestamp": "2026-12-03T14:43:23.467Z",
     "tools": [
       {
         "vendor": "Chang Gung Memorial Hospital",
         "name": "strucmed-plugin scripts/sbom.mjs",
-        "version": "3.20.1"
+        "version": "3.21.0"
       }
     ],
     "component": {
       "type": "application",
       "bom-ref": "strucmed-plugin",
       "name": "strucmed",
-      "version": "3.20.1",
+      "version": "3.21.0",
       "supplier": {
         "name": "Chang Gung Memorial Hospital（長庚醫療財團法人）",
         "url": [

@@ -8,5 +8,7 @@ services:
     environment:
       UPSTREAM: "__UPSTREAM__"
     ports:
-      - "__PORT__:80"
+      # 預設只綁本機（127.0.0.1）：其他電腦不能經這個 APP 的反向代理連到院內站台。要給區網內其他裝置用時，在 config.json 設 "bind": "0.0.0.0" 重新產生
+      - "__BIND__:__PORT__:80"
     restart: unless-stopped
+__EXTRA_HOSTS__

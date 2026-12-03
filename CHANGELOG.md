@@ -14,9 +14,39 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
-## 3.20.1（MCP 2.23.1）— 2026-11-29：Gemma 4 31B 的後綴不能調思考長短（說明更正）
+## 3.21.0（MCP 2.23.1）— 2026-12-03：表單 APP 可以擴充（面板、表單橋接、LLM 授權、額外代理）與改版不覆寫
 
 尚未發佈。
+
+依據：2026-11 到 12 月以 `build-form-app` 做「用藥諮詢」表單 APP（H0）的過程回顧。scaffold 之後手動改了 10 個範本檔（表單旁的查詢面板、把查詢結果帶入欄位、一鍵執行巨集、LlmGateway 授權、另一個上游的代理、只綁本機），重新 scaffold 會全部蓋掉；技能文件寫「登記 LlmGateway APP 走 PKCE」，但範本沒有 PKCE 程式，只登記不會生效。
+
+**範本（`templates/form-app/`）**
+- 新增 `src/services/formBridge.ts`（表單橋接）：`read`、`setValues`（寫完重算，因為 `SetValueByID` 不觸發計算式）、`checkOption`、`runAction`（等巨集跑完；靠表單頁 console 的「Final result:」「Error executing PIPLINE steps」判斷，另有逾時）、`save`。
+- 新增 `src/panels/`（擴充面板登記處）：範本 ID → 元件，面板收到橋接與 `app.config.json` 的欄位對應。`FormView` 在有登記時把面板顯示在表單旁邊。
+- `src/panels/index.ts` 另有登入、登出掛點 `hooks.onLogin`／`onLogout`（`src/services/api.ts` 在站台登入成功後、登入狀態被清除時呼叫；掛點出錯不影響登入）。面板要用的另一個服務需要用同一組帳密另外取 token 時用它，不必再手改 `api.ts`。`onLogin` 的 payload 含密碼，文件要求只送到 `proxies` 列出的同源路徑、不存不記錄，並寫進計畫。舊的 `index.ts` 沒有 `hooks` 也能建置。
+- 新增 `src/services/llmgw.ts`：H0 以授權碼＋PKCE 向 LlmGateway 取得使用者本人的 token（只放 sessionStorage），`FormView` 在表單頁載入後交給表單頁（設兩次，因為表單頁自己的 `llm-config` 取完會清掉）。`llmGateway.clientId` 空白時不啟用。
+- `compose.yaml` 的埠預設只綁 `127.0.0.1`（原本綁所有介面）。
+- `npm run build` 改為先做完整型別檢查（`tsc -p tsconfig.app.json --noEmit`）；修掉範本原有的 3 個未使用變數錯誤（`AppLayout`、`BarcodeScanner`，行為不變）。
+
+**產生器（`scripts/scaffold-form-app.mjs`）**
+- `config.json` 新欄位：`bind`（`127.0.0.1`／`0.0.0.0`）、`llmGateway.clientId`（授權網址預設 `<siteUrl>/llmgw/oauth/authorize`）、`panels`（範本 ID → `fields` 名稱對 itemid、`options`）、`proxies`（H0 額外的同源反向代理：只開放 `allow` 列出的路徑，其餘 404；http 上游只允許 `host.docker.internal`）。
+- 新增 `--update`：`src/panels/` 內已有的檔案一律保留；其他範本檔依 `.scaffold.json` 記的雜湊判斷，沒被手動改過才更新，改過的保留並列在 `kept_modified`。既有 `app.config.json` 有手動加的鍵時停下來（`dropped_keys`）。`--force` 仍覆寫範本檔，但也保留 `src/panels/`。
+- 輸出多了 `mode`、`bind`、`written`、`unchanged`、`kept_modified`、`preserved`、`warnings`、`llm_gateway_callback`、`extra_proxies`。H2 不再先複製 Docker 檔再刪除（結果相同）。
+- 設定檢查多擋 `client_secret` 字樣。
+
+**技能與文件**
+- `references/AppBuildWorkflow.md`：更正 H0 的 LLM 說明與計畫範本的「LLM／語音路徑」一列（要有 App ID 才生效）；計畫範本加「連接埠綁定」「擴充面板」「額外代理」；新增「改版」、§4b「擴充 APP」、§4c「已知限制」（Docker Desktop 看不到真實來源 IP、HIS 內的混合內容、Windows 寫檔的坑）。
+- `skills/build-form-app/SKILL.md`：B2 加 4b（擴充）、4c（改版）；「不放 token」改為指檔案與建置輸出。
+- `agents/app-builder.md`：既有目錄用 `--update`、不用 `--force`；回覆多 `Mode`、`Kept-Modified`、`Preserved`、`Warnings`。
+- `templates/form-app/README.md`：設定表、擴充面板、LLM 授權。
+
+**相容性**：沒有新欄位的 `config.json` 產生的 APP 行為與 3.20.1 相同，除了埠改成只綁本機，以及 `npm run build` 多了型別檢查。3.20.1 以前產生的目錄沒有 `.scaffold.json`，第一次 `--update` 時內容與新範本不同的檔案都會保留。
+
+**測試**：新增 `mcp/strucmed-mcp/test/form-app-scaffold.test.mjs` 7 項（預設值、新設定、13 種要拒絕的設定、`--update`／`--force`、`dropped_keys`、H2、範本的橋接與 PKCE 片段）。另在開發機實際產生一份含示範面板的 APP：型別檢查、`npm run build`、`check-app-dist` 通過，產生的 `nginx.conf` 在容器內 `nginx -t` 通過。**瀏覽器實測（2026-12-03）**：把「用藥諮詢」APP 搬到這個架構後在 `localhost` 實跑通過：PKCE 轉頁與回呼、面板顯示、Gateway token 交給表單頁、巨集經 `/llmgw`、額外代理經 Docker 連到本機站台、面板查詢後帶入欄位、一鍵執行（讀欄位、執行巨集並等完成、勾選項）。**沒有驗證**：登入掛點在瀏覽器的實際登入（程式與原本手改 `api.ts` 的三行相同，建置通過）、`save()`、H2。
+
+## 3.20.1（MCP 2.23.1）— 2026-11-29：Gemma 4 31B 的後綴不能調思考長短（說明更正）
+
+發佈（2026-11-29）：strucmed-plugin `2a4c664`（PR 以 squash 合併到 main；發佈樹由本 repo `8c35fa7` 產生），tag `v3.20.1` 指向該提交，GitHub Release 已建立並標為 latest。發佈樹產生時：`release-plugin.mjs` ok、251 檔、掃描無發現；發佈樹 `node --test`（Linux 容器）356 項：354 過、1 失敗、1 略過，失敗的是站台連線的測試（`STRUCMED_EXTERNAL_URL=none`），與這次的修改無關。tag 與 Release 由同仁在開發機建立；`claude plugin validate . --strict` 的結果沒有記錄到。
 
 依據：院內 2026-11-29 以測試表單實測，`tnemotron35-low`／`-medium`／`-high` 的思考內容有差別，`tgemma4_31b-low`／`-medium`／`-high` 看不出差別。醫科同日回覆：`reasoning_effort` 在上游是以提示詞引導，不強制控制思考量，Gemma 4 的官方文件也沒有控制思考量的方法；思考長度上限的參數要較新的 vLLM，上游目前的版本不支援。
 

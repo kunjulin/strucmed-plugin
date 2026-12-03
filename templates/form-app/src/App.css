@@ -98,3 +98,20 @@ body, html {
     background-color: white;
   }
 }
+
+/* LlmGateway 授權失敗提示（不擋 APP 登入） */
+.gateway-error {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  padding: 0.5rem 0.75rem;
+  background-color: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.875rem;
+}
+
+.gateway-error button {
+  margin-left: 0.5rem;
+}

@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-29T12:21:58.048Z",
-  "plugin_version": "3.20.1",
+  "generated_at": "2026-12-03T14:43:23.467Z",
+  "plugin_version": "3.21.0",
   "mcp_version": "2.23.1",
   "files": [
     {
@@ -13,7 +13,7 @@
     },
     {
       "file": "sbom-runtime.json",
-      "components": 0
+      "components": 36
     }
   ],
   "reading_order": [

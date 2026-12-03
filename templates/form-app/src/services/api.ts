@@ -1,6 +1,19 @@
 import { FormPayload, LoginPayload, LoginResponse } from '../types';
 import { getStorageItem, removeStorageItem, setStorageItem } from './storage';
 import { SITE_BASE } from './base';
+import * as extensions from '../panels';
+
+// 擴充掛點（src/panels/index.ts 的 hooks）：舊的 index.ts 沒有 hooks 也能建置；掛點出錯不影響登入
+type AppHooks = { onLogin?: (payload: LoginPayload) => void; onLogout?: () => void };
+const runHook = (name: keyof AppHooks, payload?: LoginPayload) => {
+  try {
+    const hooks = (extensions as { hooks?: AppHooks }).hooks;
+    if (name === 'onLogin' && payload) hooks?.onLogin?.(payload);
+    else if (name === 'onLogout') hooks?.onLogout?.();
+  } catch {
+    // 掛點是 APP 自己的程式，失敗時不擋登入、不寫 console（payload 含密碼）
+  }
+};
 
 // strucmed 組合 API v2（需要 token；身分一律取自 token，不再由用戶端帶 user）
 const API_V2 = `${SITE_BASE}/api/v2`;
@@ -23,6 +36,7 @@ const saveTokens = (result: { accessToken?: string; refreshToken?: string }) => 
 export const clearTokens = () => {
   removeStorageItem('accessToken');
   removeStorageItem('refreshToken');
+  runHook('onLogout');
 };
 
 let refreshing: Promise<boolean> | null = null;
@@ -99,6 +113,8 @@ export const authenticateUser = async (payload: LoginPayload): Promise<LoginResp
 
     const result = await response.json();
     saveTokens(result);
+    // 站台驗證通過後才通知掛點：密碼錯誤時掛點不會收到
+    runHook('onLogin', payload);
     const user = result.userInfo || {};
     return {
       success: true,

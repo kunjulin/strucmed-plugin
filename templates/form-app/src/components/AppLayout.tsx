@@ -21,7 +21,7 @@ const AppLayout = ({ userInfo }: AppLayoutProps) => {
   const [isTablet, setIsTablet] = useState<boolean>(false);
   const [formActive, setFormActive] = useState<boolean>(false);
   const [showNoteConfig, setShowNoteConfig] = useState<boolean>(false);
-  const [idleTime, setIdleTime] = useState<number>(0);
+  const [, setIdleTime] = useState<number>(0);
   const [shouldExit, setShouldExit] = useState<boolean>(false);
   const isExitingRef = useRef<boolean>(false);
   const [windowWidth, setWindowWidth] = useState<number>(window.innerWidth);
