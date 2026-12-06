@@ -45,6 +45,8 @@ export const CSS_PROPS = {
   'border-left': re(`(?:none|\\d{1,2}px (?:solid|dashed|dotted) ${COLOR})`),
   'border-bottom': re(`(?:none|\\d{1,2}px (?:solid|dashed|dotted) ${COLOR})`),
   'border-radius': re(LEN), 'text-align': re('(?:left|center|right)'),
+  // display 只開 inline-block：讓行內控制項的 width／min-width 生效（頁籤內排成欄）；不能用來藏欄位。不加 !important，runtime 以 inline style 藏起的 further 欄位仍然隱藏
+  'display': re('inline-block'),
   'line-height': re(`(?:normal|[1-3](?:\\.\\d{1,2})?|${LEN})`),
   'padding': re(`${LEN}(?: ${LEN}){0,3}`), 'margin': re(`(?:auto|${LEN})(?: (?:auto|${LEN})){0,3}`)
 };

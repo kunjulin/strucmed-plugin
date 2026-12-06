@@ -103,6 +103,13 @@ test('S1 style：line-height 可設在區塊（px、倍數、normal），不加 
   for (const v of ['normal', '2', '1.5em']) t.form_set_script({ draft_id, snippets: [{ id: 'lh', template: 'style', params: { rules: [{ scope: `area:${a1}`, css: { 'line-height': v } }] } }] });
 });
 
+test('S1 style：display 只接受 inline-block，搭配 min-width 排欄；不加 !important', () => {
+  const { draft_id, h } = form();
+  const r = t.form_set_script({ draft_id, snippets: [{ id: 'col', template: 'style', params: { rules: [
+    { scope: `control:${h}`, css: { display: 'inline-block', 'min-width': '160px' } }] } }] });
+  assert.match(r.rendered, new RegExp(`\\[itemid='${h}'\\]\\{display:inline-block;min-width:160px\\}`));
+});
+
 test('S1 style：參數錯誤一律拒絕且不改 draft（屬性、值、scope、不存在的區塊、url(）', () => {
   const { draft_id, a1 } = form();
   const bad = (params, code, re) => {
@@ -111,7 +118,9 @@ test('S1 style：參數錯誤一律拒絕且不改 draft（屬性、值、scope�
     assert.ok(e.details.errors.some(x => x.code === code && re.test(x.message)), JSON.stringify(e.details.errors));
     assert.equal(store.loadDraft(draft_id).script, undefined, 'draft 沒有被改');
   };
-  bad({ rules: [{ scope: 'form', css: { display: 'none' } }] }, 'E_INVALID_INPUT', /不接受屬性「display」/);
+  bad({ rules: [{ scope: 'form', css: { display: 'none' } }] }, 'E_INVALID_INPUT', /不在白名單/);
+  bad({ rules: [{ scope: 'form', css: { display: 'block' } }] }, 'E_INVALID_INPUT', /不在白名單/);
+  bad({ rules: [{ scope: 'form', css: { visibility: 'hidden' } }] }, 'E_INVALID_INPUT', /不接受屬性「visibility」/);
   bad({ rules: [{ scope: 'form', css: { background: 'url(http://x/y.png)' } }] }, 'E_INVALID_INPUT', /不在白名單/);
   bad({ rules: [{ scope: 'form', css: { color: 'red; position:fixed' } }] }, 'E_INVALID_INPUT', /不在白名單/);
   bad({ rules: [{ scope: 'form', css: { width: 'expression(alert(1))' } }] }, 'E_INVALID_INPUT', /不在白名單/);

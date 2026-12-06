@@ -14,6 +14,20 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.21.2（MCP 2.23.3）— 2026-12-06：樣式片段可以把頁籤內的欄位排成對齊的欄
+
+依據：PAC 復健病房治療師評估表單。頁籤內不能放固定表格，控制項又都是行內元素，`width`／`min-width` 不會生效，排不出對齊的欄。
+
+**MCP**
+- `form_set_script` 的 `style` 規則新增 `display`，只接受 `inline-block`。搭配 `width`／`min-width`，可以在頁籤內把「說明文字控制項＋欄位」排成固定寬度、上下對齊的欄。
+- 不加 `!important`：被 `further` 藏起的欄位仍然隱藏（預覽實測：勾選前隱藏，勾選後出現）。`display` 的其他值（`none`、`block` 等）照樣拒絕。
+- 測試：新增 `inline-block` 渲染與拒絕其他值。
+
+**文件**
+- `references/ScriptAddonRules.md`：屬性清單加上 `display`（只能 `inline-block`），並說明用途。
+
+---
+
 ## 3.21.1（MCP 2.23.2）— 2026-12-06：樣式片段可以設行高
 
 尚未發佈。

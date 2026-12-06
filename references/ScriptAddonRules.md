@@ -38,8 +38,9 @@
 ```
 - `theme`：`clean`（區塊留白、淡灰分隔線）、`compact`（縮小間距）、`zebra-table`（表格格線與斑馬紋）、`highlight-required`（必填空白欄位淡黃底）。CSS 固定在 MCP 內，沒有可調參數；`form_script_preview` 的 `themes` 列出清單。
 - `rules[].scope`：只有 `form`、`area:<itemid>`、`area:<itemid> table`、`control:<itemid>`；不接受選擇器字串。
-- `rules[].css`：屬性只有 `color`、`background-color`、`background`、`font-size`、`font-weight`、`width`、`min-width`、`border`、`border-left`、`border-bottom`、`border-radius`、`text-align`、`line-height`、`padding`、`margin`。值：顏色 `#hex`／`rgb()`／色名、長度 `數字+px|em|rem|%`、邊框 `Npx solid|dashed|dotted 顏色`、`bold|normal`、`left|center|right`、行高 `normal`／倍數 `1`～`3.99`／長度。runtime 的行高固定 20px，要加大列距時在 `area:N` 設 `line-height`（區塊內的控制項會繼承），不要插空行。值內不可有 `url(`、`expression(`、`@import`、`;`、`}`。
-- 不開放 `display`、`visibility`、`position`、`z-index`、`pointer-events`、`content`：要藏欄位走區塊 `hidden` 與 `further`。
+- `rules[].css`：屬性只有 `color`、`background-color`、`background`、`font-size`、`font-weight`、`width`、`min-width`、`border`、`border-left`、`border-bottom`、`border-radius`、`text-align`、`line-height`、`display`（只能 `inline-block`）、`padding`、`margin`。值：顏色 `#hex`／`rgb()`／色名、長度 `數字+px|em|rem|%`、邊框 `Npx solid|dashed|dotted 顏色`、`bold|normal`、`left|center|right`、行高 `normal`／倍數 `1`～`3.99`／長度。runtime 的行高固定 20px，要加大列距時在 `area:N` 設 `line-height`（區塊內的控制項會繼承），不要插空行。值內不可有 `url(`、`expression(`、`@import`、`;`、`}`。
+- `display` 只接受 `inline-block`：控制項預設是行內元素，設 `width`／`min-width` 不會生效；加上 `inline-block` 才能給固定寬度，在頁籤內把「說明文字控制項＋欄位」排成對齊的欄（頁籤內不能放固定表格時的替代）。被 `further` 藏起的欄位仍然隱藏。
+- 不開放 `display` 的其他值、`visibility`、`position`、`z-index`、`pointer-events`、`content`：要藏欄位走區塊 `hidden` 與 `further`。
 - `theme` 與 `rules` 至少一個；可並用（主題在前、規則在後）。`control:N` 上的 `color`／`font-size`／`background` 由 MCP 自動加 `!important`（runtime 是 inline style）。
 
 ### `guard`
