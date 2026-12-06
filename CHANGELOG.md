@@ -14,6 +14,21 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.21.1（MCP 2.23.2）— 2026-12-06：樣式片段可以設行高
+
+尚未發佈。
+
+依據：PAC 復健病房治療師評估表單。runtime 的行高固定 20px，樣式片段不能設 `line-height`，只能在每列之間插空行來拉開列距，畫面不好看。
+
+**MCP**
+- `form_set_script` 的 `style` 規則新增 `line-height`：`normal`、倍數 `1`～`3.99`（最多兩位小數），或長度（`px`、`em`、`rem`、`%`）。設在 `area:N` 時，區塊內的控制項都會繼承。不加 `!important`。
+- 測試：新增 `line-height` 渲染與拒絕不合法值（含 `;` 注入、倍數超出範圍）。
+
+**文件**
+- `references/ScriptAddonRules.md`：屬性清單加上 `line-height`，並註明要加大列距時設在區塊，不要插空行。
+
+---
+
 ## 3.21.0（MCP 2.23.1）— 2026-12-03：表單 APP 可以擴充（面板、表單橋接、LLM 授權、額外代理）與改版不覆寫
 
 尚未發佈。

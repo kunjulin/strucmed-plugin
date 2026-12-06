@@ -45,6 +45,7 @@ export const CSS_PROPS = {
   'border-left': re(`(?:none|\\d{1,2}px (?:solid|dashed|dotted) ${COLOR})`),
   'border-bottom': re(`(?:none|\\d{1,2}px (?:solid|dashed|dotted) ${COLOR})`),
   'border-radius': re(LEN), 'text-align': re('(?:left|center|right)'),
+  'line-height': re(`(?:normal|[1-3](?:\\.\\d{1,2})?|${LEN})`),
   'padding': re(`${LEN}(?: ${LEN}){0,3}`), 'margin': re(`(?:auto|${LEN})(?: (?:auto|${LEN})){0,3}`)
 };
 // 控制項的 color／font-size／background-color 是 runtime 的 inline style（TempHtml.js cformat），stylesheet 要 !important 才蓋得過

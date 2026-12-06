@@ -93,6 +93,16 @@ test('S1 style：主題＋規則渲染成一個 <style>，控制項層級加 !im
   assert.equal(v.stats.snippets, 1);
 });
 
+test('S1 style：line-height 可設在區塊（px、倍數、normal），不加 !important', () => {
+  const { draft_id, a1 } = form();
+  const r = t.form_set_script({ draft_id, snippets: [{ id: 'lh', template: 'style', params: { rules: [
+    { scope: `area:${a1}`, css: { 'line-height': '30px' } },
+    { scope: 'form', css: { 'line-height': '1.6' } }] } }] });
+  assert.match(r.rendered, new RegExp(`\\.area\\[itemid='${a1}'\\]\\{line-height:30px\\}`));
+  assert.match(r.rendered, /\{line-height:1\.6\}/);
+  for (const v of ['normal', '2', '1.5em']) t.form_set_script({ draft_id, snippets: [{ id: 'lh', template: 'style', params: { rules: [{ scope: `area:${a1}`, css: { 'line-height': v } }] } }] });
+});
+
 test('S1 style：參數錯誤一律拒絕且不改 draft（屬性、值、scope、不存在的區塊、url(）', () => {
   const { draft_id, a1 } = form();
   const bad = (params, code, re) => {
@@ -108,6 +118,8 @@ test('S1 style：參數錯誤一律拒絕且不改 draft（屬性、值、scope�
   bad({ rules: [{ scope: '.area', css: { color: 'red' } }] }, 'E_INVALID_INPUT', /scope 必須是/);
   bad({ rules: [{ scope: 'area:99', css: { color: 'red' } }] }, 'E_REF_BROKEN', /區塊 #99 不存在/);
   bad({ rules: [{ scope: `control:${a1}`, css: { color: 'red' } }] }, 'E_REF_BROKEN', /控制項 #1 不存在/);
+  bad({ rules: [{ scope: 'form', css: { 'line-height': '30px; color:red' } }] }, 'E_INVALID_INPUT', /不在白名單/);
+  bad({ rules: [{ scope: 'form', css: { 'line-height': '9' } }] }, 'E_INVALID_INPUT', /不在白名單/);
   bad({ theme: 'dark' }, 'E_INVALID_INPUT', /theme 必須是/);
   bad({}, 'E_INVALID_INPUT', /至少要有一個/);
   bad({ theme: 'clean', extra: 1 }, 'E_INVALID_INPUT', /不認識 extra/);
