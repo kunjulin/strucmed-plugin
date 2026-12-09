@@ -3,9 +3,9 @@
 // actionID / furActionID / 計算式與巨集中的 A<n>。
 // 嚴重度：本工具新增或修改的部分 → error；既有表單原封保留的部分 → warning（標示「原表單既有」）。
 // v0.2：計算式、巨集、HIS 參照的檢查（scriptlint）也依同一套分級；修改類別為 formula。
-import { RUNTIME_ROLE, DATATYPES_ALL, ATTACH_KINDS, cellKind, isNoPatient, iotOptionFields, NOPATIENT_CODE, NOPATIENT_SUBJECT, appListOf, APPLIST_RULE_TEXT } from './model.mjs';
+import { RUNTIME_ROLE, DATATYPES_ALL, ATTACH_KINDS, cellKind, isNoPatient, iotOptionFields, NOPATIENT_CODE, NOPATIENT_SUBJECT, appListOf, APPLIST_RULE_TEXT, TEMPLATE_ID_RE } from './model.mjs';
 import { walk, isControl, isArea, referencesOf, areaNode } from './formtree.mjs';
-import { lintFormula, lintMacro, lintHisQuery, lintPrompt } from './scriptlint.mjs';
+import { lintFormula, lintMacro, lintHisQuery, lintPrompt, platformSplit } from './scriptlint.mjs';
 import * as dc from './dictcomment.mjs';
 import { captions } from './formula-explain.mjs';
 import { suggest, unitOf } from './dictsuggest.mjs';
@@ -159,6 +159,24 @@ export function noPatientFindings(c) {
   return out;
 }
 
+// 相同代碼、相同內容（去掉開頭的「#n：」）的警告合併成一則，列出所有控制項：
+// 例如每個 LLM 按鈕都用 nemotron35 時，W_LLM_MODEL_GATEWAY_ONLY 只列一次，不把其他警告淹沒
+export function mergeRepeated(list) {
+  const groups = new Map(), out = [];
+  for (const w of list) {
+    const base = String(w.message).replace(/^#\d+：/, '');
+    const key = `${w.code}|${base}`;
+    const g = groups.get(key);
+    if (g) { if (w.itemid !== undefined && !g.ids.includes(w.itemid)) g.ids.push(w.itemid); continue; }
+    const e = { w, base, ids: w.itemid !== undefined ? [w.itemid] : [] };
+    groups.set(key, e);
+    out.push(e);
+  }
+  return out.map(({ w, base, ids }) => (ids.length > 1
+    ? { ...w, message: `${base}（共 ${ids.length} 處：${ids.map(i => `#${i}`).join('、')}）`, itemids: ids }
+    : w));
+}
+
 export function validateDraft(draft, dictIndex, policy = {}) {
   const errors = [], warnings = [];
   const touched = new Set((draft.touched || []).map(String));
@@ -257,6 +275,9 @@ export function validateDraft(draft, dictIndex, policy = {}) {
   for (const [id, list] of ids) if (list.length > 1) report(list.some(Boolean), 'E_DUP_ITEMID', `itemid ${id} 重複 ${list.length} 次（編輯器不檢查）`, id);
 
   const existing = new Set([...ids.keys()]);
+  const subforms = [];            // 子表單綁定：{ itemid, template_id, fresh }
+  const ownIds = new Set([draft.source && draft.source.iot && draft.source.iot.templateID, draft.source && draft.source.iot && draft.source.iot.sheetid,
+    draft.published && draft.published.templateID].filter(Boolean).map(String));
   const knownIds = new Set(dictIndex ? dictIndex.entries.map(e => e.id).filter(Boolean) : []);
   for (const { node: c, area } of controls) {
     const fresh = freshFor(c, area);
@@ -304,10 +325,27 @@ export function validateDraft(draft, dictIndex, policy = {}) {
     if ((dictFresh || cats(c).includes('moved')) && !c.dicid && c.dictionary && kind === 'tab') warn('W_TAB_DICT_BY_NAME', `#${c.itemid}：頁籤內只以名稱綁定「${c.dictionary}」：匯入編輯器後角色維持 nohis、不會寫入。線上上架不受影響；離線匯入後請在編輯器設定角色`, c.itemid);
     else if (dictFresh && !c.dicid && c.dictionary && c.dicrole !== 'tohis') warn('W_DICT_ROLE_FORCED', `只以名稱綁定「${c.dictionary}」：匯入後角色一律變成 tohis`, c.itemid);
     if (!c.dicid && !c.dictionary && c.dicrole && c.dicrole !== 'nohis') report(dictFresh, 'E_DICT_REQUIRED', `dicrole=${c.dicrole} 但沒有綁字典（匯入後會被改成 nohis）`, c.itemid);
+    // 子表單綁定（段落「指定子表單」）：本工具新增或改過綁定、字典、位置的 → error；原表單既有的 → warning
+    if (c.datatype === 'textarea' && c.fromTemplate) {
+      const sfFresh = freshFor(c, area, 'subform', 'dict', 'moved');
+      const tid = String(c.fromTemplateID || '');
+      subforms.push({ itemid: Number(c.itemid), template_id: tid, fresh: sfFresh });
+      if (!c.dicid && !c.dictionary) report(sfFresh, 'E_SUBFORM_DICT', `#${c.itemid}：綁定子表單的段落沒有綁字典：子表單紀錄以這個字典 ID 對回母表單，編輯器存檔也會擋；請 form_update_control 綁字典`, c.itemid);
+      if (kind === 'table') report(sfFresh, 'E_SUBFORM_IN_TABLE', `#${c.itemid}：綁定子表單的段落在動態表格內（不能綁字典、每一列共用 itemid）；請移到文字區塊、固定表格或頁籤`, c.itemid);
+      if (tid && !TEMPLATE_ID_RE.test(tid)) report(sfFresh, 'E_SUBFORM_ID', `#${c.itemid}：子表單範本 ID「${tid.slice(0, 70)}」格式不正確（英數與 -，最多 64 字）`, c.itemid);
+      if (tid && ownIds.has(tid)) report(sfFresh, 'E_SUBFORM_SELF', `#${c.itemid}：子表單綁定到這張表單自己（${tid}）`, c.itemid);
+    }
     const dv = (typeof c.datavalue === 'string' ? c.datavalue : '') + ' ' +
       (Array.isArray(c.option) ? c.option.map(o => (typeof o === 'string' ? o : (o && o.value) || '')).join(' ') : '');
     if (TW_ID.test(dv)) report(valueFresh, 'E_PHI_SUSPECT', '預設值或選項疑似含身分證字號', c.itemid);
     else if (typeof c.datavalue === 'string' && LONG_DIGITS.test(c.datavalue)) warn('W_PHI_SUSPECT', '預設值含 7–10 位數字，請確認不是病歷號', c.itemid);
+  }
+
+  if (subforms.length) {
+    const list = subforms.map(x => `#${x.itemid}→${x.template_id || '（雙擊時從清單選）'}`).join('、');
+    warn('W_SUBFORM_BINDING', `有 ${subforms.length} 個段落綁定子表單（${list}）：HIS 內雙擊段落開子表單、填完帶回文字，段落本身唯讀；子表單裡的段落不能再綁子表單（平台只支援一層）。` +
+      '離線預覽開不了子表單（要向站台取紀錄），上架前請以 online_subform_check 確認子表單都已上架、沒有再綁子表單，上架後在 HIS 實際雙擊一次（交付時必須告知使用者）');
+    if (noPatient) warn('W_SUBFORM_NOPATIENT', '非病人表單（struNote）綁定子表單：子表單紀錄以保留代碼存檔，平台尚未在 struNote 實測子表單，上架後請先實測再交付');
   }
 
   // ── v0.2：計算式、巨集、HIS 參照 ──
@@ -349,6 +387,16 @@ export function validateDraft(draft, dictIndex, policy = {}) {
       if (['fromhis', 'puthis'].includes(c.dicrole) && (c.dicid || c.dictionary)) {
         report(npAll || freshFor(c, area, 'dict'), 'E_NOPATIENT_DICT_READ', `#${c.itemid}：非病人表單：字典「${c.dictionary}」的角色是 ${c.dicrole}（開表單時以病歷號從倉儲帶值）；病歷號是所有人共用的保留代碼（預設 ${NOPATIENT_CODE}），會帶到別人存的值，請改 tohis 或 nohis`, c.itemid);
       }
+    }
+  }
+  // 兩顆巨集按鈕有 3 個以上相同的步驟（例：「口述並擷取」與「依逐字稿重新擷取」）：平台沒有讓按鈕呼叫另一顆按鈕的函數，
+  // 只能各寫一份；提醒之後修改要兩邊同步（W_MACRO_DUPLICATE_STEPS，只列本工具新增或修改的按鈕）
+  const stepSets = controls.filter(x => x.node.datatype === 'action' && x.touched && String(x.node.actionScript || '').trim())
+    .map(x => ({ id: x.node.itemid, steps: new Set(platformSplit(String(x.node.actionScript)).steps.map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean)) }));
+  for (let i = 0; i < stepSets.length; i++) {
+    for (let j = i + 1; j < stepSets.length; j++) {
+      const same = [...stepSets[j].steps].filter(s => stepSets[i].steps.has(s)).length;
+      if (same >= 3) warn('W_MACRO_DUPLICATE_STEPS', `#${stepSets[j].id}：與 #${stepSets[i].id} 有 ${same} 個相同的巨集步驟；平台沒有讓按鈕呼叫另一顆按鈕的函數，只能各寫一份，之後修改提示詞或模型時兩顆都要改`, stepSets[j].id);
     }
   }
   // 計算式循環參照（只看 label 計算式之間）
@@ -511,7 +559,7 @@ export function validateDraft(draft, dictIndex, policy = {}) {
   return {
     valid: errors.length === 0,
     ...(noPatient && { no_patient: true }),
-    errors, warnings, ai, embeds,
+    errors, warnings: mergeRepeated(warnings), ai, embeds,
     stats: {
       areas: draft.areas.length, controls: nodes.length,
       new_or_modified: controls.filter(x => x.touched).length,

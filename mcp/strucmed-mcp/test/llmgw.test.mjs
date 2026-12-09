@@ -148,17 +148,17 @@ test('wrong key → E_AUTH; redirects not followed; empty list → E_UPSTREAM', 
 test('formula_check uses the gateway whitelist: missing, deprecated and no-vision models are reported', async () => {
   await mcp.call('llmgateway_models', {});
   const check = async text => (await mcp.call('formula_check', { kind: 'macro', text })).data;
-  const ok = await check('LLMQUERY(A3, "摘要", "nemotron35")');
+  const ok = await check('LLMQUERY(3, "摘要", "nemotron35")');
   assert.ok(!JSON.stringify(ok).includes('E_LLM_MODEL'), JSON.stringify(ok));
   assert.match(JSON.stringify(ok), /W_LLM_MODEL_GATEWAY_ONLY/);
   // 落日模型：還在閘道上也回 E_LLM_MODEL_SUNSET，並附替代寫法
-  const sunset = await check('LLMQUERY(A3, "摘要", "tqwen3627b-low")');
+  const sunset = await check('LLMQUERY(3, "摘要", "tqwen3627b-low")');
   assert.ok(sunset.errors.some(e => e.code === 'E_LLM_MODEL_SUNSET' && e.replacement === 'tnemotron35-low'), JSON.stringify(sunset));
-  const missing = await check('LLMQUERY(A3, "摘要", "ph4")');
+  const missing = await check('LLMQUERY(3, "摘要", "ph4")');
   assert.match(JSON.stringify(missing), /E_LLM_MODEL_NOT_ON_GATEWAY/);
-  const deprecated = await check('LLMQUERY(A3, "摘要", "tw")');
+  const deprecated = await check('LLMQUERY(3, "摘要", "tw")');
   assert.match(JSON.stringify(deprecated), /E_LLM_MODEL_DEPRECATED/);
-  const vision = await check('LLMvision(A3, "看圖", "gemma3_12b")');
+  const vision = await check('LLMvision(3, "看圖", "gemma3_12b")');
   assert.ok(!JSON.stringify(vision).includes('E_LLM_MODEL'), JSON.stringify(vision));
 });
 
@@ -168,7 +168,7 @@ test('form_validate warns W_LLM_WHITELIST_STALE when AI steps exist without a ca
     const c = await m.call('form_create', { name: 'AI 表單', dept_no: 'APP' });
     const a = await m.call('form_add_area', { draft_id: c.data.draft_id, type: 'form', title: 'x' });
     const ta = await m.call('form_add_control', { draft_id: c.data.draft_id, area_itemid: a.data.area_itemid, label_text: '回覆', control: { datatype: 'textarea' } });
-    const btn = await m.call('form_add_control', { draft_id: c.data.draft_id, area_itemid: a.data.area_itemid, label_text: '問 AI', control: { datatype: 'action', action_name: '摘要', action_script: `LLMQUERY(A${ta.data.itemid}, "請摘要", "nemotron35")`, action_id: ta.data.itemid } });
+    const btn = await m.call('form_add_control', { draft_id: c.data.draft_id, area_itemid: a.data.area_itemid, label_text: '問 AI', control: { datatype: 'action', action_name: '摘要', action_script: `LLMQUERY(${ta.data.itemid}, "請摘要", "nemotron35")`, action_id: ta.data.itemid } });
     assert.equal(btn.ok, true, JSON.stringify(btn));
     const v = await m.call('form_validate', { draft_id: c.data.draft_id });
     assert.ok(v.data.warnings.some(w => String(w.code || w).includes('W_LLM_WHITELIST_STALE')), JSON.stringify(v.data.warnings));

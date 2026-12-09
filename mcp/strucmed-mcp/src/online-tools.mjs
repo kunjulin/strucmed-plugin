@@ -9,6 +9,8 @@ import * as site from './site.mjs';
 import * as dc from './dictcomment.mjs';
 import { verifyScriptBlock } from './script-snippets.mjs';
 import { INTEGRITY_ALG, packageHash } from './package.mjs';
+import { walk, isControl } from './formtree.mjs';
+import { isNoPatient } from './model.mjs';
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;                       // 與伺服器 TemplatePackage.IsValidId 相同
@@ -26,6 +28,7 @@ function checkCode(v, field, required) {
 }
 
 const LARGE_CHARS = 50000;
+const SUBFORM_MAX = 30;                                     // online_subform_check 一次最多讀幾張子表單
 // javascript 區塊的字數（F-07）：本工具上架的區塊一定有產生器標記註解（// generated-by: strucmed-skill …），只有標記行時沒有任何程式碼，
 // 回 js_chars 0 並標 js_marker:true；有程式碼時 js_chars 仍是整個區塊的長度（含標記行）。W_SCRIPT_MODIFIED 的雜湊比對另走 verifyScriptBlock，不受影響
 function jsInfo(content) {
@@ -160,6 +163,65 @@ export const ONLINE_TOOLS = [
           'summary.chars 是整個套件（含 dictionaries、integrity）的字元數，比上架計畫的 body_chars（只算 template＋form）大是正常的',
           '套件不含表單預設（片語）：presets 一律是 []（可能含病人資料，不存到本機）；要看或管理片語請在編輯器操作'],
         ...(include_package && { package: pkg }) };
+    }
+  },
+  {
+    name: 'online_subform_check',
+    description: '（online，唯讀）檢查 draft 裡綁定子表單的段落（textarea 的 from_template_id）：逐一讀線上範本（GET api/v2/templates/{id}?presets=false），' +
+      '回每個綁定的狀態：ok／missing（站台沒有這張範本，或已刪除）／forbidden（登入者讀不到）／bad_id。ok 的另外檢查：子表單裡又有綁定子表單的段落（平台只支援一層，E_SUBFORM_NESTED）、' +
+      '子表單沒有任何區塊勾「回傳文字」（W_SUBFORM_NO_TEXT，雙擊後帶不回文字）、子表單是非病人表單而母表單不是（W_SUBFORM_CHILD_NOPATIENT）、綁到自己（E_SUBFORM_SELF）。' +
+      '沒有範本 ID、雙擊時從清單選的段落列 W_SUBFORM_PICKER。不寫入、不改 draft；子表單內容不回傳（只回名稱、捷徑與檢查結果）。G2 定稿前、母表單上架前呼叫。',
+    inputSchema: { type: 'object', required: ['draft_id'], properties: { draft_id: str('母表單的 draft id') } },
+    async handler({ draft_id }) {
+      const d = store.loadDraft(draft_id);
+      const binds = [];
+      walk(d, n => { if (isControl(n) && n.datatype === 'textarea' && n.fromTemplate) binds.push({ itemid: Number(n.itemid), template_id: String(n.fromTemplateID || ''), dictionary: n.dictionary || '', dicid: n.dicid || '' }); });
+      if (!binds.length) return { bindings: [], errors: [], warnings: [], note: '這個 draft 沒有綁定子表單的段落' };
+      const own = new Set([d.source && d.source.iot && d.source.iot.templateID, d.source && d.source.iot && d.source.iot.sheetid, d.published && d.published.templateID].filter(Boolean).map(String));
+      const parentNoPatient = isNoPatient(d);
+      const ids = [...new Set(binds.map(b => b.template_id).filter(Boolean))];
+      if (ids.length > SUBFORM_MAX) fail(E.INVALID_INPUT, `一張表單綁定了 ${ids.length} 張不同的子表單，超過一次檢查的上限 ${SUBFORM_MAX}`);
+      const info = new Map();
+      for (const id of ids) {
+        if (!ID_RE.test(id)) { info.set(id, { status: 'bad_id' }); continue; }
+        if (own.has(id)) { info.set(id, { status: 'self' }); continue; }
+        const r = await online.callRaw('GET', `api/v2/templates/${id}`, { query: PRESETS_QUERY }, '讀取子表單');
+        if (r.status === 404) { info.set(id, { status: 'missing' }); continue; }
+        if (r.status === 403) { info.set(id, { status: 'forbidden' }); continue; }
+        if (r.status < 200 || r.status >= 300) fail(E.UPSTREAM, `讀取子表單 ${id} 失敗（HTTP ${r.status}）`, { status: r.status, template_id: id });
+        const pkg = r.json || {};
+        const form = Array.isArray(pkg.form) ? pkg.form : [];
+        const iot = form.find(x => x && x.itemtype === 'iot') || {};
+        const nested = [];
+        const visit = node => {
+          if (!node || typeof node !== 'object') return;
+          if (node.datatype === 'textarea' && node.fromTemplate) nested.push(Number(node.itemid));
+          for (const k of ['item', 'items']) if (Array.isArray(node[k])) node[k].forEach(visit);
+        };
+        form.forEach(visit);
+        const areas = form.filter(x => x && x.itemtype && !['iot', 'javascript'].includes(x.itemtype));
+        const t = pkg.template || {};
+        info.set(id, { status: 'ok', name: String(t.name || ''), shortcut: String(t.shortcut || ''), nested,
+          returns_text: areas.some(a => a.gettext === true), no_patient: iot.f_nopatient === true });
+      }
+      const errors = [], warnings = [];
+      const bindings = binds.map(b => {
+        if (!b.template_id) { warnings.push(`W_SUBFORM_PICKER：#${b.itemid} 沒有指定子表單，HIS 內雙擊時從清單選（使用者選哪張就存哪張）；要固定一張請 form_update_control 帶 from_template_id`); return { ...b, status: 'picker' }; }
+        const x = info.get(b.template_id);
+        const tag = `#${b.itemid}→${b.template_id}`;
+        if (x.status === 'bad_id') errors.push(`E_SUBFORM_ID：${tag} 範本 ID 格式不正確（英數與 -，最多 64 字）`);
+        if (x.status === 'self') errors.push(`E_SUBFORM_SELF：${tag} 綁到這張表單自己`);
+        if (x.status === 'missing') errors.push(`E_SUBFORM_MISSING：${tag} 站台沒有這張範本（未上架或已刪除）；子表單要先上架，再把它的範本 ID 綁進母表單`);
+        if (x.status === 'forbidden') warnings.push(`W_SUBFORM_FORBIDDEN：${tag} 登入者讀不到這張範本（可能在別的科部資料夾）；請確認 HIS 使用者開得到它`);
+        if (x.status === 'ok') {
+          if (x.nested.length) errors.push(`E_SUBFORM_NESTED：${tag}「${x.name}」裡的段落 #${x.nested.join('、#')} 又綁了子表單；平台只支援一層（在子表單裡雙擊會被擋），請先改掉子表單的綁定`);
+          if (!x.returns_text) warnings.push(`W_SUBFORM_NO_TEXT：${tag}「${x.name}」沒有任何區塊勾「回傳文字」，雙擊填完帶不回文字`);
+          if (x.no_patient && !parentNoPatient) warnings.push(`W_SUBFORM_CHILD_NOPATIENT：${tag}「${x.name}」是非病人表單，掛在病人表單下時子表單紀錄會以病人的病歷號存檔；請確認這是預期的`);
+        }
+        const { nested, ...rest } = x;
+        return { ...b, ...rest, ...(nested && nested.length && { nested_itemids: nested }) };
+      });
+      return { bindings, errors, warnings, ok: !errors.length };
     }
   },
   {

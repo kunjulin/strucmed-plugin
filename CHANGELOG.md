@@ -14,6 +14,63 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.23.0（MCP 2.25.0）— 2026-12-09：母表單＋子表單（段落綁定子表單）
+
+2026-12-09 發佈（strucmed-plugin `v3.23.0`，一併帶出 3.22.0）。
+
+依據：使用者詢問能不能請 AI 編輯一張大表單、讓它的段落叫出多張子表單。平台早就支援段落輸入框「指定子表單」（HIS 內雙擊段落開子表單、填完帶回文字），但 plugin 新產生的表單不支援（`form_add_control` 的 `from_template_id` 直接回「排在 v1」），改版時只能原封保留。
+
+**MCP**
+- `form_add_control`（含 `form_build`）：textarea 新增 `from_template_id`（子表單範本 ID）與 `from_template`（不給 ID＝雙擊時從清單選）。寫入前就擋：沒有同時綁字典（子表單紀錄以段落的字典 ID 對回母表單，編輯器存檔也會擋）、放進動態表格、ID 格式不對、非 textarea。`form_build` 在預檢階段就擋缺字典，一個都不建。
+- `form_update_control`：同名鍵可綁定、改綁、改成清單選，`from_template: false` 解除；綁定中的段落拿掉字典會被擋。`form_move_control` 不能把綁定的段落搬進動態表格。
+- `form_validate`：`E_SUBFORM_DICT`、`E_SUBFORM_IN_TABLE`、`E_SUBFORM_ID`、`E_SUBFORM_SELF`（原表單既有、這次沒改到的只列 warning）；有綁定時 `W_SUBFORM_BINDING` 列出全部綁定並提醒離線預覽開不了子表單；非病人表單另列 `W_SUBFORM_NOPATIENT`（平台尚未在 struNote 實測）。
+- 新工具 `online_subform_check`（唯讀）：逐一讀綁定的子表單（`presets=false`），回 ok／missing／forbidden／picker；ok 的再檢查子表單是否又綁了子表單（`E_SUBFORM_NESTED`，平台只支援一層）、有沒有區塊回傳文字（`W_SUBFORM_NO_TEXT`）、是否非病人表單（`W_SUBFORM_CHILD_NOPATIENT`）。不寫入、不改 draft、不回子表單內容。
+- `form_fields` 每欄加 `subform: { template_id }`，`derived.func` 註明子表單段落；`form_export` 的 manifest 加「## 子表單綁定」與保存前確認項。
+- 測試：新增 `test/subform.test.mjs`（8 項）與 `online.test.mjs` 的 `online_subform_check`（假站台：存在、不存在、巢狀、沒有回傳文字、清單選、只有 GET）。
+
+**Skill 與文件**
+- 新 skill `compose-form`：需求與拆分 → 組合計畫 `compose-plan.md` → 子表單逐張以 `create-form`／`edit-form` 建立並各自 G2 上架（或沿用既有範本）→ 母表單段落綁定範本 ID 與字典 → `online_subform_check` → 母表單 G2 → 交付附上架後實測清單。
+- 新規則檔 `references/SubformRules.md`：平台行為、設計規則（每段落一本字典、不放動態表格、只支援一層、子表單要回傳文字、通常不設作業別、資料夾）、MCP 用法與錯誤碼、草案寫法、上架後實測。
+- `FormDesignRules.md`、`create-form`、`edit-form` 拿掉「子表單綁定不支援」；`publish-form` 在有綁定時先跑 `online_subform_check`，定稿檔加「### 子表單」（`Gates.md` §2、§3）；`form-planner`、`form-builder`、`form-reviewer` 加子表單段落的寫法與檢查；`strucmed-form` 入口加分流。
+
+**已知限制**
+- 離線預覽開不了子表單（runtime 要向站台取紀錄），綁定只能在站台編輯器的表單預覽或 HIS 實測。
+- 子表單放在個人資料夾時其他醫師開不開得到、非病人表單綁子表單，都尚未實測。
+
+---
+
+## 3.22.0（MCP 2.24.0）— 2026-12-09：巨集寫入目標不再被換成 A<n>；警告合併；匯出到工作目錄外
+
+未單獨發佈，併入 3.23.0 發佈。
+
+依據：2026-12-03 以 `form_build` 做「急診檢傷分類（AI 輔助）」表單（HIS 近三個月病歷整理病史、口述擷取生命徵象與主訴、AI 建議 TTAS 級數；26 個 AI 步驟）的回顧。
+
+**修正：巨集寫入目標（嚴重）**
+- `form_build` 把 `action_script` 裡所有 `{C3}` 都換成 `A3`，包括 `LLMQUERY({C3}, …)` 的第一個參數。平台 runtime 會先以 Calx 求值目標 id（`TempHtml.js` pipelineFunction 的 `calx('evaluate', params[0])`；`MACRO`、`VOICETOTEXT`、`SETVALUEBYID` 也一樣），`A3` 得到的是欄位 #3 的**內容**而不是 itemid，回覆寫不到。修正前只有 `W_MACRO_TARGET_DYNAMIC` 警告，`form_validate` 仍回 `valid: true`、`form_export` 照常輸出；那張表單的 26 個步驟都中了，是看到警告後逐顆按鈕改成數字才修好。
+- `form_build`：`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID`／`SETDICTATIONBYID` 第一個參數的 `{C3}`（或 `{#C3}`）一律換成數字 `3`；prompt 等其他位置照舊換成 `A3`。
+- lint：目標寫成單一欄位參照 `A<n>` 回 error **`E_MACRO_TARGET_REF`**（附修正寫法）；其他運算式照舊 `W_MACRO_TARGET_DYNAMIC`。改版表單原封保留的巨集依慣例降為 warning（原表單既有）。
+- 測試 `test/llmgw.test.mjs` 原本就寫了 `LLMQUERY(A3, …)`，一併改成數字。
+
+**其他**
+- `form_validate`：相同代碼、相同內容的警告合併成一則，訊息加「共 N 處：#9、#14…」並回 `itemids`（例：每顆按鈕都用 `nemotron35` 時 `W_LLM_MODEL_GATEWAY_ONLY` 原本列二十幾次，把其他警告淹沒）。`form_build`／`form_update_control` 的 `script_warnings` 也合併，註明「共 N 步」。
+- 新增 `W_PROMPT_INPUT_LARGE`：LLM 步驟的 prompt 帶入 3 個以上 HIS 參照的整段資料（`GetAllString`／`GetAllJson`）、單一來源超過 180 天、或合計超過 360 天時提醒（`formula_check` 帶 `draft_id` 與 `form_validate` 都會檢查）。
+- 新增 `W_MACRO_DUPLICATE_STEPS`：本次新增或修改的兩顆巨集按鈕有 3 個以上相同步驟時提醒兩邊同步（平台沒有按鈕互叫的函數，例如「口述並擷取」與「依逐字稿重新擷取」只能各寫一份）。
+- `form_export`：本機（stdio）模式的 `out_dir` 可以是工作目錄外**已存在**資料夾的絕對路徑（例如使用者自行上架用的雲端同步資料夾），plan 列出完整路徑與 `outside_workspace: true`；相對路徑、不存在的資料夾拒絕；HTTP 模式照舊限工作目錄內。原本只能先匯出到 `output/` 再手動複製。
+- `form_create`／`form_build` 的 `groups` 說明寫明要與 `shortcut` 一起設（只設作業別時表單不會出現在 HIS 清單，`W_NO_SHORTCUT`）。
+
+**`LLMQUERY` 第 4 個參數 temp 與調低的預設 temperature（2026-12-09，配合平台 `TempHtml.js?v=20261209`，平台尚未部署）**
+- 平台：`LLMQUERY(id, prompt, model, temp)` 多一個選填的 `temp`（0～1）；`nemotron35`、`gemma4_31b` 系列的預設 temperature 調低（不思考 0.2 → 0.1；思考沒寫後綴、`-high` 0.5 → 0.2，`-medium` 0.3 → 0.2，`-low` 維持 0.1），既有表單不必修改。緣由是使用者反映 Nemotron 的回答每次差異偏大。
+- lint：有寫第 4 個參數回 `W_LLM_TEMP_PLATFORM`（更舊的 runtime、還沒同步的舊站 `/go/` 遇到 4 個參數會把模型當成空的、默默改用預設模型；院外站台不看）；超出 0～1、不是數字、空字串回 `W_LLM_TEMP_RANGE`；`LLMQUERY` 超過 4 個參數回 `E_MACRO_SYNTAX`（原本不檢查）。模型照樣檢查第 3 個參數。
+- 文件：`FormulaMacroRules.md`（預設不要寫 `temp`）、`ModelWhitelist.md` §1（新的預設值）、`PromptPatterns.md`（回答差異太大時的處理順序）、公式巨集開發文件。
+- 測試：`test/macro-target.test.mjs` 加 1 項。
+- **發佈前提**：平台 `?v=20261209` 部署到 LVAIW `/strucmed`，舊站 `/go/` 以平台 `deploy/go-llmtemp` 同步。
+
+**文件**：`MacroRecipes.md` §1 加「寫入目標」「按鈕互叫」兩列、配方的 `<C_out>`／`A<C_src>` 寫明哪個換數字、新增 R12（一次口述擷取多個欄位；目前沒有一次回覆拆進多欄的做法）；`FormulaMacroRules.md` 陷阱、`PromptPatterns.md` §2 與 lint 表、`agents/form-builder.md`、`agents/form-reviewer.md`、`docs/07` lint 對照表。
+
+**測試**：新增 `test/macro-target.test.mjs`（5 項：lint 目標、`form_build` 換數字、警告合併與兩個新提醒、`W_PROMPT_INPUT_LARGE` 門檻、`form_export` 工作目錄外）。
+
+---
+
 ## 3.21.2（MCP 2.23.3）— 2026-12-06：樣式片段可以把頁籤內的欄位排成對齊的欄
 
 依據：PAC 復健病房治療師評估表單。頁籤內不能放固定表格，控制項又都是行內元素，`width`／`min-width` 不會生效，排不出對齊的欄。
@@ -45,7 +102,7 @@ claude plugin update strucmed@strucmed-marketplace
 
 ## 3.21.0（MCP 2.23.1）— 2026-12-03：表單 APP 可以擴充（面板、表單橋接、LLM 授權、額外代理）與改版不覆寫
 
-尚未發佈。
+發佈（2026-12-03）：strucmed-plugin `3e9a359`（已推送 main；發佈樹由本 repo `26a32d4` 產生）。發佈時：`release-plugin.mjs` ok、255 檔、掃描無發現；`claude plugin validate . --strict` 通過；發佈樹 `node --test`（Windows）363 項：357 過、4 失敗、2 略過，失敗的 4 項是 Windows 環境問題（符號連結、預覽埠），與這次的修改無關。tag：strucmed-plugin `v3.21.0`（→ `3e9a359`）、本 repo `v3.21.0-src`（`26a32d4`）；GitHub Release「strucmed 3.21.0（MCP 2.23.1）：表單 APP 可以擴充與改版不覆寫」已建立並標為 latest。發佈樹的 CHANGELOG 仍寫「尚未發佈」與「登入掛點沒有驗證」（那兩處在發佈後才更正）。尚未：自市集更新本機安裝並在新的工作階段實測。
 
 依據：2026-11 到 12 月以 `build-form-app` 做「用藥諮詢」表單 APP（H0）的過程回顧。scaffold 之後手動改了 10 個範本檔（表單旁的查詢面板、把查詢結果帶入欄位、一鍵執行巨集、LlmGateway 授權、另一個上游的代理、只綁本機），重新 scaffold 會全部蓋掉；技能文件寫「登記 LlmGateway APP 走 PKCE」，但範本沒有 PKCE 程式，只登記不會生效。
 
@@ -71,7 +128,7 @@ claude plugin update strucmed@strucmed-marketplace
 
 **相容性**：沒有新欄位的 `config.json` 產生的 APP 行為與 3.20.1 相同，除了埠改成只綁本機，以及 `npm run build` 多了型別檢查。3.20.1 以前產生的目錄沒有 `.scaffold.json`，第一次 `--update` 時內容與新範本不同的檔案都會保留。
 
-**測試**：新增 `mcp/strucmed-mcp/test/form-app-scaffold.test.mjs` 7 項（預設值、新設定、13 種要拒絕的設定、`--update`／`--force`、`dropped_keys`、H2、範本的橋接與 PKCE 片段）。另在開發機實際產生一份含示範面板的 APP：型別檢查、`npm run build`、`check-app-dist` 通過，產生的 `nginx.conf` 在容器內 `nginx -t` 通過。**瀏覽器實測（2026-12-03）**：把「用藥諮詢」APP 搬到這個架構後在 `localhost` 實跑通過：PKCE 轉頁與回呼、面板顯示、Gateway token 交給表單頁、巨集經 `/llmgw`、額外代理經 Docker 連到本機站台、面板查詢後帶入欄位、一鍵執行（讀欄位、執行巨集並等完成、勾選項）。**沒有驗證**：登入掛點在瀏覽器的實際登入（程式與原本手改 `api.ts` 的三行相同，建置通過）、`save()`、H2。
+**測試**：新增 `mcp/strucmed-mcp/test/form-app-scaffold.test.mjs` 7 項（預設值、新設定、13 種要拒絕的設定、`--update`／`--force`、`dropped_keys`、H2、範本的橋接與 PKCE 片段）。另在開發機實際產生一份含示範面板的 APP：型別檢查、`npm run build`、`check-app-dist` 通過，產生的 `nginx.conf` 在容器內 `nginx -t` 通過。**瀏覽器實測（2026-12-03）**：把「用藥諮詢」APP 搬到這個架構後在 `localhost` 實跑通過：PKCE 轉頁與回呼、面板顯示、Gateway token 交給表單頁、巨集經 `/llmgw`、額外代理經 Docker 連到本機站台、面板查詢後帶入欄位、一鍵執行（讀欄位、執行巨集並等完成、勾選項）、登入掛點（站台登入成功後向額外代理取 token，nginx 紀錄確認，面板隨後可查詢）。**沒有驗證**：`onLogout` 掛點、`save()`、H2。
 
 ## 3.20.1（MCP 2.23.1）— 2026-11-29：Gemma 4 31B 的後綴不能調思考長短（說明更正）
 

@@ -65,6 +65,7 @@ export function fieldMap(draft, idx, policy = {}) {
     if (n.datatype === 'label' && n.formula) roles.push(`計算結果：${clip(n.formula, 80)}（引用 ${out.filter(r => r.kind === 'formula').map(r => r.to_caption).join('、') || '無'}）`);
     if (n.datatype === 'label' && n.format === 'hisquery') roles.push('HIS 參照（顯示 HIS 查到的資料）');
     if (n.datatype === 'attachbox') roles.push(`附件容器（可放入 ${String(n.attachkinds || 'image')}，最多 ${n.attachmax || 8} 項；內容不存檔、不進 HIS 文字）`);
+    if (n.datatype === 'textarea' && n.fromTemplate) roles.push(`子表單段落（雙擊開${n.fromTemplateID ? `子表單 ${n.fromTemplateID}` : '清單選子表單'}，文字由子表單帶回、段落唯讀；子表單紀錄以本字典對回）`);
     if (n.datatype === 'action') roles.push(`巨集按鈕「${n.actionName || caption}」`);
     if (n.datatype === 'action2') roles.push(`LLM 按鈕「${n.actionName || caption}」，回覆寫入 ${name(n.actionID)}`);
     const byKind = k => inn.filter(r => r.kind === k).map(r => r.from_caption);
@@ -90,6 +91,7 @@ export function fieldMap(draft, idx, policy = {}) {
       ...(opts.length && { options: opts }), ...(min || max ? { min, max } : {}), ...(unit && { unit }), unit_source: unitSet ? 'set' : unitCaption ? 'caption' : unitMemo ? 'memo' : 'none',
       ...(n.format && { format: n.format }), required: !!n.required, tocalc: n.tocalc !== false, dicrole: n.dicrole || 'nohis',
       ...(styleOf(n) && { style: styleOf(n) }),
+      ...(n.datatype === 'textarea' && n.fromTemplate && { subform: { template_id: n.fromTemplateID || null } }),
       dictionary: dict, refs_out: out, refs_in: inn, ai: aiRole.get(id) || [],
       derived: {
         func: clip(roles.join('；')),

@@ -6,7 +6,7 @@ description: >
   不處理：刪除範本、刪除字典、sys 資料夾、病人紀錄。
 user-invocable: true
 argument-hint: "<draft_id> [--folder usr|sub|dpt] [--update <templateID>]"
-allowed-tools: Read, Write, Edit, AskUserQuestion, Bash(node *), mcp__strucmed__form_validate, mcp__strucmed__formula_check, mcp__strucmed__form_preview, mcp__strucmed__form_review_read, mcp__strucmed__form_import, mcp__strucmed__form_export, mcp__strucmed__dictionary_plan_export, mcp__strucmed__dictionary_plan_import, mcp__strucmed__online_me, mcp__strucmed__online_template_get, mcp__strucmed__online_template_versions, mcp__plugin_strucmed_strucmed__form_validate, mcp__plugin_strucmed_strucmed__formula_check, mcp__plugin_strucmed_strucmed__form_preview, mcp__plugin_strucmed_strucmed__form_review_read, mcp__plugin_strucmed_strucmed__form_import, mcp__plugin_strucmed_strucmed__form_export, mcp__plugin_strucmed_strucmed__dictionary_plan_export, mcp__plugin_strucmed_strucmed__dictionary_plan_import, mcp__plugin_strucmed_strucmed__online_me, mcp__plugin_strucmed_strucmed__online_template_get, mcp__plugin_strucmed_strucmed__online_template_versions
+allowed-tools: Read, Write, Edit, AskUserQuestion, Bash(node *), mcp__strucmed__form_validate, mcp__strucmed__formula_check, mcp__strucmed__form_preview, mcp__strucmed__form_review_read, mcp__strucmed__form_import, mcp__strucmed__form_export, mcp__strucmed__dictionary_plan_export, mcp__strucmed__dictionary_plan_import, mcp__strucmed__online_me, mcp__strucmed__online_template_get, mcp__strucmed__online_template_versions, mcp__plugin_strucmed_strucmed__form_validate, mcp__plugin_strucmed_strucmed__formula_check, mcp__plugin_strucmed_strucmed__form_preview, mcp__plugin_strucmed_strucmed__form_review_read, mcp__plugin_strucmed_strucmed__form_import, mcp__plugin_strucmed_strucmed__form_export, mcp__plugin_strucmed_strucmed__dictionary_plan_export, mcp__plugin_strucmed_strucmed__dictionary_plan_import, mcp__plugin_strucmed_strucmed__online_me, mcp__plugin_strucmed_strucmed__online_template_get, mcp__plugin_strucmed_strucmed__online_template_versions, mcp__strucmed__online_subform_check, mcp__plugin_strucmed_strucmed__online_subform_check
 ---
 
 # publish-form
@@ -30,6 +30,7 @@ create-form、edit-form 內嵌時已跑過 reviewer 與字典補述，跳到「�
 
 1. **前提**：`online_me`（未登入且要上架 → 載入 `connect-strucmed`；離線或不上架 → 第 3 步用 `form_export` 的 plan）。決定資料夾（草案「### 上架設定」，預設 `usr`；使用者要給科部用才 `dpt`／`sub`）與「新建或更新」（更新只在 draft 的來源就是該範本：`online_template_get(save:true)` 的套件或 iot templateID＝線上 ID 的 `.htm` → `form_import(for_update:true)`，且 flag `templateUpdate` 開）。
 2. **字典**：依 `PublishWorkflow.md` §2。`dictionary_plan_export` 更新 CSV；待新建字典（JSON 說明一次寫好，但不含 FHIR）先把 FHIR 記到 `pending-fhir.json`（§2），再做 `online_dictionary_batch` 第一次呼叫；`memo-items.json` 有內容時做 `online_dictionary_memo_batch` 第一次呼叫（`items`、`draft_id`）。review.md 的「## 體系升級建議」沒有寫入工具，原樣帶到定稿檔與交付清單。flag `dictionaryWrite` 關閉時告知並改走 `form_export`。
+2b. **子表單**（`form_validate` 有 `W_SUBFORM_BINDING` 時）：`online_subform_check`（`draft_id`）。有 error 先停，回 `create-form`／`edit-form`／`compose-form` 處理（`references/SubformRules.md` §3）；結果寫進定稿檔「### 子表單」，warning 進「### 警告」。離線時寫「子表單未經工具檢查，請在編輯器確認範本 ID」。
 3. **取得 plan**：`online_template_create`／`online_template_update` 第一次呼叫（不帶 `confirm_token`）。回 `E_DICT_PENDING` 時字典建好才拿得到：「### 上架」先列已知值（`PublishWorkflow.md` §3 第 3 步）。離線時 `form_export` 第一次呼叫。
 
 ## G2 定稿

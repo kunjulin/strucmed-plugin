@@ -132,6 +132,23 @@ ${rows.join('\n')}
 `;
 }
 
+// 子表單綁定（段落「指定子表單」）：列出每個段落開哪張子表單、以哪本字典對回
+const subformRowsExist = draft => { let hit = false; walk(draft, c => { if (isControl(c) && c.datatype === 'textarea' && c.fromTemplate) hit = true; }); return hit; };
+export function subformSection(draft) {
+  const rows = [];
+  walk(draft, c => { if (isControl(c) && c.datatype === 'textarea' && c.fromTemplate) rows.push(`| #${c.itemid} | ${c.fromTemplateID || '（雙擊時從清單選）'} | ${c.dictionary || '（未綁，不能上架）'}${c.dicid ? `（${String(c.dicid).slice(0, 8)}…）` : ''} |`); });
+  if (!rows.length) return '';
+  return `
+## 子表單綁定（${rows.length} 個段落）
+HIS 內雙擊段落開子表單，填完以「新增紀錄」或「覆寫紀錄」存檔並帶回文字；段落本身唯讀。子表單紀錄以段落的字典 ID 對回這張表單，
+子表單裡的段落不能再綁子表單（平台只支援一層）。子表單必須已上架；離線預覽開不了子表單，上架後請在 HIS 實際雙擊一次。
+
+| 段落 | 子表單範本 ID | 字典 |
+|---|---|---|
+${rows.join('\n')}
+`;
+}
+
 // 白名單片段（docs/13）：清單與渲染後的程式碼原樣列出，供人工審閱
 export function scriptSnippetSection(draft) {
   const r = renderSnippets(draft);
@@ -171,7 +188,7 @@ ${preview(draft, 'tree')}
 - 綁定既有（${bound.length}）：
 ${bound.join('\n') || '- 無'}
 
-${noPatientSection(draft)}${scriptSection(draft, validation)}${embedSection(validation)}${scriptSnippetSection(draft)}
+${noPatientSection(draft)}${subformSection(draft)}${scriptSection(draft, validation)}${embedSection(validation)}${scriptSnippetSection(draft)}
 ## 套件內的選項（v2）
 | 項目 | 值 |
 |---|---|
@@ -196,7 +213,7 @@ ${noPatientSection(draft)}${scriptSection(draft, validation)}${embedSection(vali
 - [ ] 表單名稱、捷徑、作業別正確（**有捷徑＋作業別＝保存後即上架到 HIS 清單**；測試表單請清空）
 - [ ] 沒有任何病人資料
 ${isNoPatient(draft) ? `- [ ] 非病人表單：Option 面板的「非病人表單（不需病歷號）」已勾選（尚未更新的站台沒有這一項）；從 struNote 開啟，不輸入真實病歷號，不從 HIS 開啟\n` : ''}- [ ] 有計算式或巨集時：在預覽中實際操作一次，確認結果寫入正確的欄位
-
+${subformRowsExist(draft) ? '- [ ] 有子表單段落時：段落屬性「指定子表單」已勾選、表單編號正確、字典已設定（編輯器沒設字典會擋存檔）\n' : ''}
 ## 驗證結果
 - errors：${validation.errors.length}
 - warnings：${validation.warnings.length}

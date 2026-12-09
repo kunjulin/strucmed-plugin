@@ -7,7 +7,7 @@ import { E, fail, ToolError } from './errors.mjs';
 import * as store from './store.mjs';
 import * as dict from './dictionary.mjs';
 import * as dc from './dictcomment.mjs';
-import { buildControl, toFormJson, buildStructuredArea, buildEmbedArea, embedConfig, EMBED_FIELDS, checkTitle, cellKind, AREA_TYPES, FORMTABLE_PATTERNS, DATATYPES_V01, DATATYPES_V02, DATATYPES_ALL, ATTACH_KINDS, attachFields, LABEL_FORMATS, RUNTIME_ROLE, applyStyle, isNoPatient, applyOptionsToIot, NOPATIENT_CODE, NOPATIENT_NOTE, APPLIST_KEY_RULES, APPLIST_SORTS, APPLIST_IOT_KEYS, appListOf } from './model.mjs';
+import { buildControl, toFormJson, buildStructuredArea, buildEmbedArea, embedConfig, EMBED_FIELDS, checkTitle, cellKind, AREA_TYPES, FORMTABLE_PATTERNS, DATATYPES_V01, DATATYPES_V02, DATATYPES_ALL, ATTACH_KINDS, attachFields, subformFields, LABEL_FORMATS, RUNTIME_ROLE, applyStyle, isNoPatient, applyOptionsToIot, NOPATIENT_CODE, NOPATIENT_NOTE, APPLIST_KEY_RULES, APPLIST_SORTS, APPLIST_IOT_KEYS, appListOf } from './model.mjs';
 import { validateDraft, scriptFindings, tableControlIds, hisTextKeyFindings, DEFERRABLE, EMBED_DEFERRABLE } from './validate.mjs';
 import { validateForm as embedValidateForm, summarize as embedSummarize, summaryText as embedSummaryText } from './embed.mjs';
 import { lintFormula, lintMacro, lintHisQuery, lintPrompt } from './scriptlint.mjs';
@@ -155,7 +155,7 @@ function scriptGate(d, node) {
   if (blocking.length) fail(E.INVALID_INPUT, `#${node.itemid} 的計算式／巨集有錯誤，未寫入 draft`, { errors: blocking });
   return {
     deferred: errs.map(f => `${f.code}：${f.message}`),
-    script_warnings: r.found.filter(f => f.level === 'warn').map(f => `${f.code}：${f.message}`),
+    script_warnings: countRepeats(r.found.filter(f => f.level === 'warn').map(f => `${f.code}：${f.message}`)),
     ai: r.ai
   };
 }
@@ -282,7 +282,9 @@ function takeLine(hit) {
   return line;
 }
 // 動態表格的格子：載入時字典角色一律變 nohis、執行時不上傳 HIS（SetData2，scripts.js:4319；TempHtml.js:6255）；每新增一列就複製同一組 itemid → 不能參與計算、不能放計算式／HIS 參照／巨集
-function checkTableCell(where, { dict, dicrole, tocalc, datatype, script }) {
+export const SUBFORM_DICT_MSG = '綁定子表單的段落必須綁字典：子表單的紀錄以這個段落的字典 ID 對回母表單（編輯器存檔時也會擋「欄位有綁定子表單，存檔前請設定字典」）；請在同一次呼叫帶 dictionary（既有字典 id，或新字典 name＋comment）';
+function checkTableCell(where, { dict, dicrole, tocalc, datatype, script, subform }) {
+  if (subform) fail(E.UNSUPPORTED, `${where}：綁定子表單的段落不能放在動態表格（子表單紀錄靠段落的字典對回母表單，動態表格的欄位不能綁字典，每一列也共用同一個 itemid）；請放在文字區塊、固定表格或頁籤`);
   if (dict || (dicrole && dicrole !== 'nohis')) fail(E.UNSUPPORTED, `${where}：動態表格內的欄位執行時不上傳 HIS，編輯器載入時也會把字典角色改成 nohis；需要寫入倉儲請改放固定表格、文字區塊或頁籤`);
   if (tocalc === true) fail(E.UNSUPPORTED, `${where}：動態表格每一列共用同一個 itemid，欄位不能參與計算（tocalc 必須 false）`);
   if (['action', 'action2'].includes(datatype) || script) fail(E.UNSUPPORTED, `${where}：動態表格每一列會複製同一組欄位，計算式、HIS 參照與巨集請放在表格外`);
@@ -368,12 +370,21 @@ function checkKeys(obj, allowed, where) {
   const hints = bad.map(k => KEY_HINTS[k]).filter(Boolean);
   fail(E.UNKNOWN_KEY, `${where} 不認識 ${bad.join('、')}，這次什麼都沒有改${hints.length ? `：${[...new Set(hints)].join('；')}` : ''}。可用的鍵：${allowed.join('、')}`, { unknown: bad, allowed });
 }
-const CHANGE_KEYS = () => Object.keys(CHANGE_PROPS), CONTROL_KEYS = () => [...Object.keys(CONTROL_PROPS), 'from_template_id'], DICT_REF_KEYS = () => Object.keys(DICT_REF_PROPS);
+const CHANGE_KEYS = () => Object.keys(CHANGE_PROPS), CONTROL_KEYS = () => Object.keys(CONTROL_PROPS), DICT_REF_KEYS = () => Object.keys(DICT_REF_PROPS);
+
+// 同一段腳本的相同警告（例：每一步都用 nemotron35 → W_LLM_MODEL_GATEWAY_ONLY）只列一次，後面註明次數
+function countRepeats(list) {
+  const n = new Map();
+  for (const x of list) n.set(x, (n.get(x) || 0) + 1);
+  return [...n].map(([x, k]) => (k > 1 ? `${x}（共 ${k} 步）` : x));
+}
 
 // form_build 的穩定 ID 參照：`{C3}` → 實際 itemid。只換「會放 itemid 的欄位」，說明文字、字典名稱、預設值一律不動。
 // 計算式與巨集腳本內：`{C3}` → `A3`（Calx 的欄位參照），`{#C3}` → `3`（純數字，附件容器的 id 是這一種）。
 const PH_ONE = /^\{#?([A-Za-z][A-Za-z0-9_]*)\}$/;
 const PH_ANY = /\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/g;
+// 巨集裡「寫入目標」的位置（第一個參數）：`{C3}` 一律換成 `3`，不是 `A3`（scriptlint 對 `A3` 回 E_MACRO_TARGET_REF）
+const PH_TARGET = /\b(LLMQUERY|LLMvision|LLMATTACH|VOICETOTEXT|MACRO|SETVALUEBYID|SETDICTATIONBYID)\s*\(\s*\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/gi;
 const REF_NUM = ['reference', 'action_id', 'fur_action_id'];   // 整個值就是一個 itemid
 const REF_TEXT = ['formula', 'hisquery', 'action_script'];     // 字串內可有多個占位符
 function resolveRefs(obj, map, where, objKeys) {
@@ -388,6 +399,8 @@ function resolveRefs(obj, map, where, objKeys) {
   for (const k of REF_NUM) if (out[k] !== undefined) out[k] = one(out[k], `${where}.${k}`);
   for (const k of REF_TEXT) {
     if (typeof out[k] !== 'string') continue;
+    // 寫入目標（LLMQUERY 等的第一個參數）runtime 會先求值：寫成 A10 會得到欄位 #10 的內容、不是 itemid，所以一律換成純數字
+    if (k === 'action_script') out[k] = out[k].replace(PH_TARGET, (t, fn, bare, id) => (map.has(id) ? `${fn}(${map.get(id)}` : t));
     out[k] = out[k].replace(PH_ANY, (t, bare, id) => {
       if (!map.has(id)) { miss.push(`${where}.${k} 內的 ${t}`); return t; }
       return bare ? String(map.get(id)) : `A${map.get(id)}`;     // {#C3}＝純數字（附件容器 id）；{C3}＝A3
@@ -476,7 +489,12 @@ const ATTACH_PROPS = {
   attach_max: { type: 'number', description: '附件容器的項目上限 1–30（預設 8）' },
   attach_pages: { type: 'number', description: '附件容器：PDF 勾選「一併送出頁面影像」時最多轉幾頁 1–100（預設 20）' }
 };
+const SUBFORM_PROPS = {
+  from_template_id: str('textarea：綁定子表單的範本 ID（線上範本 ID／sheetID；英數與 -）。設了就等於 from_template:true：HIS 內雙擊段落開這張子表單，填完帶回文字，段落本身唯讀。段落必須綁字典（子表單紀錄以它對回母表單）；不能放在動態表格；子表單裡的段落不能再綁子表單（平台只支援一層）。子表單必須已上架，上架前用 online_subform_check 確認'),
+  from_template: bool('textarea：true＝綁定子表單（沒有 from_template_id 時雙擊從清單選子表單）；false＝解除綁定（from_template_id 一併清空）')
+};
 const CHANGE_PROPS = {
+  ...SUBFORM_PROPS,
   ...ATTACH_PROPS,
   datavalue: str('預設值（禁止放病人資料）；附件容器是容器上的提示文字'), required: bool('必填'), tocalc: bool('參與計算'), toSAS: bool('To SAS'),
   options: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { value: { type: 'string' }, further: { type: 'array', items: { type: 'number' } } } }] } },
@@ -498,6 +516,7 @@ const CHANGE_PROPS = {
 };
 const CONTROL_PROPS = {
   datatype: str('控制項類型', { enum: DATATYPES_V02 }),
+  ...SUBFORM_PROPS,
   ...ATTACH_PROPS,
   dictionary: { type: 'object', additionalProperties: false, properties: DICT_REF_PROPS },
   dicrole: str('nohis | tohis | fromhis | puthis', { enum: ['nohis', 'tohis', 'fromhis', 'puthis'] }),
@@ -661,7 +680,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', required: ['name', 'dept_no'], properties: {
       name: str('表單名稱（≤36 字；也會是 .htm 檔名）'), dept_no: str('目標科部代碼'),
       shortcut: str('捷徑名稱（選填；一律存成小寫；測試表單請勿設定）'),
-      groups: { type: 'array', items: { type: 'string', enum: GROUPS }, description: '作業別' },
+      groups: { type: 'array', items: { type: 'string', enum: GROUPS }, description: '作業別（要上架到 HIS 清單時與 shortcut 一起設；只設作業別沒有捷徑，表單不會出現在清單，form_validate 回 W_NO_SHORTCUT；測試或不上架時兩個都不要帶）' },
       description: str('Info 說明'),
       folder_type: str('建議資料夾：usr / sub / dpt / sys（寫入套件 v2 供參考；實際存放於使用者開啟的資料夾）', { enum: ['usr', 'sub', 'dpt', 'sys'] }),
       options: FORM_OPTIONS,
@@ -930,6 +949,13 @@ export const TOOLS = [
         const ref = changes.dictionary !== undefined ? changes.dictionary : (n.dicid ? { id: n.dicid } : (n.dictionary ? { name: n.dictionary } : null));
         applyDictionary(d, n, ref && (ref.id || ref.name) ? ref : null, changes.dicrole, warnings);
       }
+      const subKeys = ['from_template', 'from_template_id'].filter(k => changes[k] !== undefined);
+      if (subKeys.length) {
+        if (n.datatype !== 'textarea') fail(E.INVALID_INPUT, `${subKeys.join(', ')}（子表單綁定）只適用段落輸入框（#${itemid} 是 ${n.datatype}）`);
+        if (cellKind(areaNode(hit.area).itemtype) === 'table') checkTableCell(`#${itemid}`, { subform: subformFields(changes, n).fromTemplate });
+        Object.assign(n, subformFields(changes, n));
+      }
+      if (n.datatype === 'textarea' && n.fromTemplate && (subKeys.length || changes.dictionary !== undefined) && !n.dicid && !n.dictionary) fail(E.INVALID_INPUT, SUBFORM_DICT_MSG);
       if (changes.unit !== undefined) setUnit(d, itemid, changes.unit);
       if (label_text !== undefined) {
         checkText(label_text, 'label_text');
@@ -946,10 +972,12 @@ export const TOOLS = [
       if (['label_format', 'formula', 'hisquery', 'reference', 'action_script', 'action_id', 'fur_action_id'].some(k => changes[k] !== undefined)) cats.push('formula');
       if (['action_name', 'his_query_title'].some(k => changes[k] !== undefined)) cats.push('label');
       if (changes.unit !== undefined) cats.push('unit');
+      if (subKeys.length) cats.push('subform');
       markTouched(d, itemid, cats);
       store.saveDraft(d);
       if (changes.dictionary && changes.dictionary.memo && n.dictionary && !n.dicid) warnings.push(...memoFindings(draft_id, itemid));
-      return { itemid: Number(itemid), datatype: n.datatype, dictionary: n.dictionary || null, dicid: n.dicid || null, dicrole: n.dicrole, ...(changes.unit !== undefined && { unit: (d.units || {})[itemid] || '' }), warnings,
+      return { itemid: Number(itemid), datatype: n.datatype, dictionary: n.dictionary || null, dicid: n.dicid || null, dicrole: n.dicrole, ...(changes.unit !== undefined && { unit: (d.units || {})[itemid] || '' }),
+        ...(n.datatype === 'textarea' && n.fromTemplate && { subform: { template_id: n.fromTemplateID || null } }), warnings,
         ...(gate && { deferred_errors: gate.deferred, script_warnings: gate.script_warnings, ai: gate.ai }) };
     }
   },
@@ -1105,6 +1133,7 @@ export const TOOLS = [
     get description() { return `在區塊末端加入「說明文字＋控制項（＋換行）」。支援的 datatype：${(enabled('attachBox') ? DATATYPES_ALL : DATATYPES_V02).join(', ')}。` +
       (enabled('attachBox') ? 'attachbox＝附件容器（flag attachBox 已開啟）：使用者貼上、拖放或選檔放入影像、PDF、Excel／CSV、文字、音檔，由巨集 LLMATTACH(回覆id, 提示詞, "模型", "容器id") 送給 LLM；內容不存檔、不進 HIS 文字，不能綁字典、不能放動態表格；datavalue 是容器上的提示文字，attach_kinds／attach_max／attach_pages 設定可放入的類型與上限。' : '（attachbox 附件容器需 feature flag attachBox，目前未開啟，不在 datatype 清單）') +
       'label 可用 format=formula（計算式）或 hisquery（HIS 參照）；action 為巨集按鈕、action2 為 LLM 按鈕。公式與腳本寫入前會先檢查。' +
+      'textarea 可用 from_template_id 綁定子表單（母表單段落雙擊開子表單、帶回文字；一定要同時綁字典，不能放動態表格，子表單必須已上架、只支援一層）。' +
       'after_itemid 指定插在同一區塊（或同一格）的哪個控制項之後，不帶則加在末端；平台平行呼叫時順序不保證，要控制順序請依序呼叫並帶 after_itemid。' +
       '綁定字典時用 dictionary.id（須存在於字典索引）或 dictionary.name（本科部比對範圍內體系優先、同層級唯一才自動綁 id；有 alias_of 改綁目標；查無則列為待新建，匯入後角色一律為 tohis）。新字典請帶 dictionary.comment（一行說明）與 dictionary.memo（補述），會寫進字典 JSON。'; },
     get inputSchema() { return { type: 'object', required: ['draft_id', 'area_itemid', 'control'], additionalProperties: false, properties: {
@@ -1131,7 +1160,8 @@ export const TOOLS = [
       const anchor = after_itemid === undefined || after_itemid === null ? -1 : items.findIndex(n => isControl(n) && Number(n.itemid) === Number(after_itemid));
       if (after_itemid !== undefined && after_itemid !== null && anchor < 0) fail(E.NOT_FOUND, `${target.where} 沒有控制項 #${after_itemid}`);
       // 頁籤依角色上傳（平台 20261101 起），只有動態表格有限制
-      if (kind === 'table') checkTableCell(target.where, { dict: control.dictionary && (control.dictionary.id || control.dictionary.name), dicrole: control.dicrole, tocalc: control.tocalc, datatype: control.datatype,
+      const wantsSubform = !!control.from_template_id || control.from_template === true;
+      if (kind === 'table') checkTableCell(target.where, { subform: wantsSubform, dict: control.dictionary && (control.dictionary.id || control.dictionary.name), dicrole: control.dicrole, tocalc: control.tocalc, datatype: control.datatype,
         script: control.datatype === 'label' && (control.formula || control.hisquery || ['formula', 'hisquery'].includes(control.format)) });
       if (control.datatype === 'attachbox') {
         if (!enabled('attachBox')) fail(E.FEATURE_DISABLED, 'feature flag attachBox 未開啟（feature-flags.json）：本工具不產生附件容器；站台也要開啟 V2:Attachments 才會顯示');
@@ -1139,6 +1169,7 @@ export const TOOLS = [
       }
       const itemid = d.nextItemId;
       const obj = buildControl(itemid, control);
+      if (obj.fromTemplate && !(control.dictionary && (control.dictionary.id || control.dictionary.name))) fail(E.INVALID_INPUT, SUBFORM_DICT_MSG);
       if (kind === 'table') obj.tocalc = false;   // 與編輯器在表格格子內新增控制項相同（scripts.js:689-692）
       const gate = hasScript(obj) ? scriptGate(d, obj) : null;
       const warnings = [];
@@ -1149,7 +1180,8 @@ export const TOOLS = [
       markTouched(d, itemid, ['added']);
       store.saveDraft(d);
       if (control.dictionary && control.dictionary.memo && !obj.dicid) warnings.push(...memoFindings(draft_id, itemid));
-      return { itemid, where: target.where, dictionary: obj.dictionary || null, dicid: obj.dicid || null, dicrole: obj.dicrole, warnings,
+      return { itemid, where: target.where, dictionary: obj.dictionary || null, dicid: obj.dicid || null, dicrole: obj.dicrole,
+        ...(obj.fromTemplate && { subform: { template_id: obj.fromTemplateID || null } }), warnings,
         ...(gate && { deferred_errors: gate.deferred, script_warnings: gate.script_warnings, ai: gate.ai }) };
     }
   },
@@ -1158,7 +1190,7 @@ export const TOOLS = [
     description: '（離線，批次）一次建完整張表單：form_create（或沿用 draft_id）→ 逐區塊 form_add_area → 逐欄 form_add_control（說明文字＋控制項＋換行）→ ' +
       '第二輪回填 formula／action_script（與 embed 的 outputs）→ form_validate。**內部就是依序呼叫上面那些 tool**，行為、警告與錯誤碼（E_UNKNOWN_KEY、E_EMBED_*、W_DICT_PREFER_SYSTEM…）與逐筆呼叫完全相同，' +
       '只是省掉來回。itemid 仍依建立順序分配，所以參照用穩定 ID 寫：每個區塊與控制項可給 id（例 A1、C3），在 reference、action_id、fur_action_id、further、formula、hisquery、action_script 與 embed 的 inputs／outputs 內寫成 `{C3}`，' +
-      '本工具換成實際 itemid（回傳 mapping）；計算式與巨集腳本內 `{C3}` 換成 Calx 的 `A3`，`{#C3}` 換成純數字 `3`（附件容器的 id 是這一種）。formula 與 action_script 一定在所有欄位建好後才寫入（與 agents/form-builder.md 的做法相同），所以可以放心引用之後才建的欄位。' +
+      '本工具換成實際 itemid（回傳 mapping）；計算式與巨集腳本內 `{C3}` 換成 Calx 的 `A3`，`{#C3}` 換成純數字 `3`（附件容器的 id 是這一種）；巨集寫入目標（LLMQUERY／LLMvision／LLMATTACH／VOICETOTEXT／MACRO／SETVALUEBYID 的第一個參數）的 `{C3}` 自動換成純數字 `3`，因為 runtime 會先求值，`A3` 會得到欄位內容而不是 itemid。formula 與 action_script 一定在所有欄位建好後才寫入（與 agents/form-builder.md 的做法相同），所以可以放心引用之後才建的欄位。' +
       '中途失敗時回 E_BUILD_FAILED，details 寫出失敗在哪一步、draft 已經建到哪裡（draft 保留，不要整張重來）：照 details.next 用單筆 tool 接著修。' +
       '建完之後的修補（審閱迴圈、使用者意見）仍用單筆 tool：form_update_control／form_add_control／form_move_control…',
     get inputSchema() {
@@ -1209,6 +1241,8 @@ export const TOOLS = [
           checkKeys(c, ctlKeys, `areas[${i}].controls[${j}]`);
           checkKeys(c.control, CONTROL_KEYS(), 'control');                       // 與 form_add_control 同一句話
           checkKeys(c.control && c.control.dictionary, DICT_REF_KEYS(), 'control.dictionary');
+          const sc = c.control || {};
+          if ((sc.from_template_id || sc.from_template === true) && !(sc.dictionary && (sc.dictionary.id || sc.dictionary.name))) fail(E.INVALID_INPUT, `areas[${i}].controls[${j}]：${SUBFORM_DICT_MSG}`);
         });
       });
       updates.forEach((u, i) => {
@@ -1363,7 +1397,7 @@ export const TOOLS = [
       if (target.error) fail(E.UNSUPPORTED, target.error);
       const warnings = [];
       if (cellKind(target.type) === 'table') {
-        checkTableCell(target.where, { dict: n.dicid || n.dictionary, dicrole: n.dicrole, datatype: n.datatype, script: n.datatype === 'label' && (n.formula || n.format === 'hisquery') });
+        checkTableCell(target.where, { subform: n.datatype === 'textarea' && !!n.fromTemplate, dict: n.dicid || n.dictionary, dicrole: n.dicrole, datatype: n.datatype, script: n.datatype === 'label' && (n.formula || n.format === 'hisquery') });
         const used = refsTo(d, itemid).filter(r => ['formula', 'actionScript', 'target', 'actionID'].includes(r.kind));
         if (used.length) fail(E.UNSUPPORTED, `${target.where}：動態表格每一列共用同一個 itemid，#${itemid} 被計算式或巨集引用，不能搬進去`, { used });
         if (n.tocalc !== false) { n.tocalc = false; warnings.push(`W_MOVED_TOCALC：#${itemid} 搬進動態表格，改為不參與計算`); }
@@ -1779,10 +1813,10 @@ export const TOOLS = [
   },
   {
     name: 'form_export',
-    description: '輸出 .htm（給編輯器匯入；內含舊版 tempdata 與範本套件 v2）、.package.json（範本套件 v2）、.manifest.md 到 output/（相對於回傳的 workspace，請告訴使用者完整路徑）。兩段式：先不帶 confirm_token 取得計畫並交給使用者確認，再帶 token 執行。驗證有錯誤時拒絕輸出。' +
+    description: '輸出 .htm（給編輯器匯入；內含舊版 tempdata 與範本套件 v2）、.package.json（範本套件 v2）、.manifest.md 到 output/（相對於回傳的 workspace，請告訴使用者完整路徑；本機模式可用 out_dir 指定工作目錄外已存在的資料夾）。兩段式：先不帶 confirm_token 取得計畫並交給使用者確認，再帶 token 執行。驗證有錯誤時拒絕輸出。' +
       '輸出檔可用 resources/read 讀 resources 欄位的 strucmed://export/<draft_id>/<kind>；伺服器端（HTTP 模式）另回傳 download 簽章連結供使用者下載。include_content:true 時 .htm 以內嵌資源（content 的 resource 區塊）回傳、不放在文字結果，整份 .htm 會進對話，只在平台既沒有下載入口也不能讀資源時使用。',
     inputSchema: { type: 'object', required: ['draft_id'], properties: {
-      draft_id: str('draft id'), out_dir: str('輸出目錄（預設 <workspace>/output）'),
+      draft_id: str('draft id'), out_dir: str('輸出目錄（預設 <workspace>/output）；本機模式可寫工作目錄外已存在資料夾的絕對路徑（plan 會列出完整路徑），HTTP 模式限工作目錄內'),
       overwrite: bool('覆寫同名檔案'), confirm_token: str('第二次呼叫帶入'),
       include_content: bool('第二段呼叫時把 .htm 以內嵌資源回傳（會進對話；盡量改用 download 連結或 resources/read）') } },
     card(data, { draft_id }) {
@@ -1799,7 +1833,16 @@ export const TOOLS = [
       if (!v.valid) fail(E.INVALID_INPUT, '驗證未通過，不能輸出', { errors: v.errors });
       const ws = store.workspace();
       const outDir = out_dir ? path.resolve(ws.root, out_dir) : ws.outDir;
-      if (!store.insideWorkspace(outDir)) fail(E.INVALID_INPUT, '輸出目錄必須在工作目錄內');
+      // 工作目錄外：只在本機（stdio）模式、使用者指定的既有資料夾（例如要自行上架的雲端同步資料夾）；HTTP 模式一律限工作目錄內
+      const inside = store.insideWorkspace(outDir);
+      if (!inside) {
+        if (requestCurrent().path) fail(E.INVALID_INPUT, 'HTTP 模式下輸出目錄必須在工作目錄內；請用 download 連結下載');
+        if (!path.isAbsolute(out_dir)) fail(E.INVALID_INPUT, '工作目錄外的輸出目錄請寫絕對路徑');
+        let st = null;
+        try { st = fs.statSync(outDir); } catch { /* 不存在 */ }
+        if (!st || !st.isDirectory()) fail(E.INVALID_INPUT, `工作目錄外的輸出目錄必須是已存在的資料夾：${outDir}`);
+      }
+      const shown = f => (inside ? path.relative(ws.root, f) : f);
       const w = writeArtifacts(outDir, d, v, overwrite, store.loadDictIndex());
       if (w.exists.length && !overwrite) fail(E.OUTPUT_EXISTS, `檔案已存在：${w.exists.map(f => path.basename(f)).join(', ')}；如要覆寫請帶 overwrite:true`);
       const h = confirm.hashPayload({ d: draftHash(d), outDir, overwrite: !!overwrite });
@@ -1807,8 +1850,9 @@ export const TOOLS = [
         return {
           plan: {
             workspace: ws.root,
-            files: Object.values(w.files).map(f => path.relative(ws.root, f)),
-            overwrite: w.exists.map(f => path.relative(ws.root, f)),
+            files: Object.values(w.files).map(shown),
+            ...(!inside && { out_dir: outDir, outside_workspace: true }),
+            overwrite: w.exists.map(shown),
             new_dictionaries: d.pendingDictionaries.map(p => p.name),
             import_mode: d.pendingDictionaries.length ? '匯入表單及字典（必須）' : '匯入表單',
             ...(v.no_patient && { no_patient: NOPATIENT_NOTE }),
@@ -1824,7 +1868,7 @@ export const TOOLS = [
       // 匯出紀錄寫回 draft（不更新 updated）：下載連結與 strucmed://export 資源以這裡記下的實際路徑取檔，不用表單名稱回推
       d.exported = { at: new Date().toISOString(), files: r.files, sha256: r.sha256 };
       store.saveDraft(d, { touch: false });
-      const out = { workspace: ws.root, files: Object.fromEntries(Object.entries(r.files).map(([k, f]) => [k, path.relative(ws.root, f)])), sha256: r.sha256, integrity: r.integrity, format: 'strucmed.template/v2', marker: r.marker, resources: files.resourceUris(d.draft_id) };
+      const out = { workspace: ws.root, files: Object.fromEntries(Object.entries(r.files).map(([k, f]) => [k, shown(f)])), sha256: r.sha256, integrity: r.integrity, format: 'strucmed.template/v2', marker: r.marker, resources: files.resourceUris(d.draft_id) };
       // 下載連結只在 HTTP 模式提供（簽章、綁 draft 與 kind、指向該 draft 最新一次匯出）；任何工作目錄內的 out_dir 都可以
       const base = publicBase();
       if (base) out.download = files.links(base, requestCurrent().path || '/mcp', d.draft_id);

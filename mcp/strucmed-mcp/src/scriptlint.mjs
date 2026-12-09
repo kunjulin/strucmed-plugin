@@ -235,6 +235,12 @@ function argText(src, f, n) {
 
 function checkTarget(idText, ctx, out, fn, { want } = {}) {
   if (idText === null) return null;
+  // runtime 先以 Calx 求值目標 id（TempHtml.js pipelineFunction）：A10 求出的是欄位 #10 的內容，不是 itemid 10
+  const cell = /^\s*[Aa](\d+)\s*$/.exec(idText);
+  if (cell) {
+    out.push(err('E_MACRO_TARGET_REF', `${fn} 的目標寫成「${idText.trim()}」：runtime 會先求值，得到欄位 #${cell[1]} 的內容而不是 itemid，回覆寫不到 #${cell[1]}；請直接寫數字 ${cell[1]}（form_build 的 {C3} 在目標位置會自動換成數字）`));
+    return null;
+  }
   if (!isIntLiteral(idText)) { out.push(warn('W_MACRO_TARGET_DYNAMIC', `${fn} 的目標 id 是運算式「${idText.slice(0, 30)}」，無法離線檢查`)); return null; }
   const id = idText.trim();
   if (id === '0') return id;
@@ -304,6 +310,23 @@ function sunsetFinding(fn, lit, name, ctx) {
     return { ...err('E_LLM_MODEL_DEPRECATED', `${fn} 的模型「${lit}」屬 ${LLM_SUNSET.family}，已於 ${LLM_SUNSET.date} 自 LlmGateway 下架；${fix}`), sunset: true, replacement: to };
   }
   return { ...err('E_LLM_MODEL_SUNSET', `${fn} 的模型「${lit}」屬 ${LLM_SUNSET.family}：將於 ${LLM_SUNSET.date} 自 LlmGateway 下架，院方建議不採用，新寫或改到的巨集不得使用；${fix}`), sunset: true, replacement: to };
+}
+
+// LLMQUERY 第 4 個參數 temp（選填，0～1 的 temperature；平台 TempHtml.js 20261209）：
+// runtime 的 llmTemperatureArg 對超出範圍的值取 0 或 1，空字串、不是數字時改用模型代號的預設值；第 5 個以後的參數不看。
+// 更舊的 runtime 只在參數剛好 3 個時取 model：4 個參數會把 model 當成空的、默默改用預設模型，所以有寫就提醒平台版本。
+function llmTempFindings(params, out, no) {
+  if (params.length > 4) out.push(err('E_MACRO_SYNTAX', `${no} LLMQUERY 最多 4 個參數（回覆寫入的 id、提示詞、模型、temp）：多出來的參數 runtime 不看，請確認是不是提示詞的引號或逗號寫錯`));
+  if (params.length < 4) return;
+  const raw = params[3].trim();
+  const lit = strLiteral(raw);
+  const text = lit !== null ? lit.trim() : raw;
+  if (text === '') out.push(warn('W_LLM_TEMP_RANGE', `${no} LLMQUERY 的第 4 個參數 temp 是空的：runtime 改用模型代號的預設值，不需要時請把這個參數拿掉`));
+  else if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) {
+    const n = Number(text);
+    if (n < 0 || n > 1) out.push(warn('W_LLM_TEMP_RANGE', `${no} LLMQUERY 的第 4 個參數 temp「${text}」超出 0～1：runtime 會取 ${n < 0 ? 0 : 1}`));
+  } else if (lit !== null) out.push(warn('W_LLM_TEMP_RANGE', `${no} LLMQUERY 的第 4 個參數 temp「${lit}」不是數字：runtime 改用模型代號的預設值，請寫 0～1 的數字（例：0.1）`));
+  out.push(warn('W_LLM_TEMP_PLATFORM', 'LLMQUERY 的第 4 個參數 temp 需要平台 TempHtml.js 20261209 以上（舊站 /go/ 要以平台 deploy/go-llmtemp 同步）：更舊的 runtime 遇到 4 個參數會把模型當成空的、默默改用預設模型；院外站台不看這個參數。計畫的 AI 資料流要寫明這個前提'));
 }
 
 // 只經 LlmGateway 的模型代號（nemotron35 系列，平台 20261124；gemma4_31b 系列，平台 20261127）：站台沒啟用 Gateway 時 LLMQUERY 顯示提示、不送出；
@@ -447,10 +470,12 @@ export function lintMacro(script, ctx = {}) {
         ai.push({ step: i + 1, kind, target, provider: p, inputs: [] });
       } else {
         const model = checkModel(params[2] !== undefined ? params[2] : null, ctx, out, kind);
+        if (kind === 'LLMQUERY') llmTempFindings(params, out, no);
         const pr = lintFormula(params[1], {}, { context: 'macro' });
         ai.push({ step: i + 1, kind, target, model: model === null ? '（無法判斷）' : model, inputs: [...new Set(pr.refs)], sources: promptSources(pr.functions) });
         identifierWarning(pr.functions, out, `${no} ${kind}`);
         promptDesignWarnings(params[1], pr, out, `${no} ${kind}`);
+        hisInputWarning(pr.refs, ctx, out, `${no} ${kind}`);
       }
       steps.push({ step: i + 1, kind });
       return;
@@ -493,6 +518,7 @@ export function lintMacro(script, ctx = {}) {
         sources: [...promptSources(pr.functions), ...(boxes.length ? [`附件容器 ${boxes.map(b => '#' + b.itemid).join('、')} 的內容${kindsText(boxes) ? `（${kindsText(boxes)}）` : ''}：影像以影像送出，文件與逐字稿以文字附在提示詞後面`] : []),
           ...(audio ? ['還沒轉寫的音檔會先送語音服務轉成逐字稿'] : [])] });
       identifierWarning(pr.functions, out, `${no} ${kind}`);
+      hisInputWarning(pr.refs, ctx, out, `${no} ${kind}`);
       steps.push({ step: i + 1, kind });
       return;
     }
@@ -673,6 +699,7 @@ export function lintPrompt(text, ctx = {}) {
   const r = lintFormula(text, ctx, { context: 'macro', what: 'LLM 控制項的 prompt' });
   identifierWarning(r.functions, r.findings, 'LLM 控制項');
   promptDesignWarnings(text, r, r.findings, 'LLM 控制項');
+  hisInputWarning(r.refs, ctx, r.findings, 'LLM 控制項');
   return { findings: r.findings, refs: r.refs, ai: [{ step: 1, kind: 'LLM 控制項', model: '（預設，不可指定）', inputs: [...new Set(r.refs)], sources: promptSources(r.functions) }] };
 }
 
@@ -691,6 +718,21 @@ const IDENTIFIERS = ['G_USERNM', 'G_CHTNO', 'GETCHTNO', 'G_OPDNO', 'GETOPDNO', '
 function identifierWarning(functions = [], out, where) {
   const hit = [...new Set(functions.filter(f => IDENTIFIERS.includes(f)))];
   if (hit.length) out.push(warn('W_AI_IDENTIFIER', `${where} 的 prompt 帶入識別資料（${hit.map(f => f + '()').join('、')}），會送到 LLM；除非必要請移除`));
+}
+
+// prompt 帶入的 HIS 參照欄位（label format=hisquery）是整段資料（GetAllString／GetAllJson）時，估計資料量：
+// 3 個以上、單一來源超過 180 天、或合計超過 360 天 → W_PROMPT_INPUT_LARGE（不擋；提醒縮短天數、改 GetLatestString 或分步驟）
+const HIS_LARGE = { sources: 3, days: 180, total: 360 };
+function hisInputWarning(refs = [], ctx, out, where) {
+  if (!ctx || !ctx.controls) return;
+  const bulk = [...new Set(refs.map(String))].map(id => ctx.controls.get(id)).filter(n => n && n.datatype === 'label' && n.format === 'hisquery' && /GetAll(String|Json)/i.test(String(n.hisquery || '')));
+  if (!bulk.length) return;
+  const days = n => { const m = /InDays\(\s*(\d+)\s*\)/i.exec(String(n.hisquery)); return m ? Number(m[1]) : null; };
+  const total = bulk.reduce((s, n) => s + (days(n) || 0), 0);
+  const long = bulk.filter(n => (days(n) || 0) > HIS_LARGE.days);
+  if (bulk.length < HIS_LARGE.sources && !long.length && total <= HIS_LARGE.total) return;
+  const list = bulk.map(n => `#${n.itemid} ${String(n.hisquery).split('.')[0]}${days(n) ? ` ${days(n)} 天` : ''}`).join('、');
+  out.push(warn('W_PROMPT_INPUT_LARGE', `${where} 的 prompt 帶入 ${bulk.length} 個 HIS 參照的整段資料（${list}），可能超過模型上下文或讓回覆變慢、漏看：請縮短天數、只需最新一筆的改 GetLatestString，或拆成數步（PromptPatterns.md §2）`));
 }
 
 // ── prompt 設計檢查（references/PromptPatterns.md §1、§5；GitBook「Prompt 文字指令」）──────────
