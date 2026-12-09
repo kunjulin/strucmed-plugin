@@ -14,6 +14,8 @@
 | 觸發 | 點按鈕；`textbox` 的 `fur_action_id`（輸入後觸發）；`action_name` 留空＝隱藏按鈕，只能被前者觸發 |
 | 條件 | 外層 `IF` 擋不住 LLMQUERY（每次都執行、不等待）；條件寫進 prompt |
 | 讀取 | 步驟內用 `A<itemid>` 讀欄位，被讀的欄位要勾「參與計算」；`MACRO` 會把換行與連續空白壓成一個空白 |
+| 寫入目標 | `LLMQUERY`、`LLMvision`、`LLMATTACH`、`VOICETOTEXT`、`MACRO`、`SETVALUEBYID` 的第一個參數寫 **itemid 數字**（`LLMQUERY(10, …)`），不是 `A10`：runtime 會先求值，`A10` 得到欄位 #10 的內容，回覆寫不到（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成數字 |
+| 按鈕互叫 | 沒有讓一顆按鈕執行另一顆按鈕的函數（`fur_action_id` 只在使用者輸入 textbox 時觸發）；兩顆按鈕要共用步驟只能各寫一份，3 步以上相同時 `W_MACRO_DUPLICATE_STEPS` 提醒兩邊同步 |
 | 不能寫入 | 動態表格（`table1`／`table2`）內的欄位：每列共用 itemid，會一次改到所有列（`E_MACRO_TARGET_TABLE`） |
 | 禁用 | `OPENURL`、`SAVEDOC`、`SETIOTHEADER`、`S_USERID`、`S_DEPTNO`（`E_FORBIDDEN_FUNCTION`）；需要時匯入後由人工在編輯器加並審查。`CUSTOMFUNC` 只放行本 draft `lookup` 片段定義的 `sm_<name>`（flag `formScript`；`ScriptAddonRules.md`）。`OPENPANEL` 只在 flag `embedArea` 開啟時放行（R10），關閉時同樣 `E_FORBIDDEN_FUNCTION` |
 
@@ -29,7 +31,7 @@
 
 模型：配方一律用 `nemotron35`（整理、摘要、擷取、長文件）與 `tnemotron35`（推理；固定格式 `tnemotron35-low`）。**前提是站台經院內 LlmGateway**（`W_LLM_MODEL_GATEWAY_ONLY`；沒有 Gateway 時 `LLMQUERY` 不送出），計畫的 AI 資料流要寫明。qwen 系列是落日模型（2027-01-01 下架，院方建議不採用），不得寫進新的或改到的巨集（`E_LLM_MODEL_SUNSET`，`ModelWhitelist.md` §5）。院外站台忽略模型代號，改用使用者選的院外模型（`ModelWhitelist.md` §6）。
 
-每個配方：觸發 → 步驟 → 需要的控制項 → 注意。`<id>` 一律以計畫的 `C*` 表示，建置後由 builder 換成 itemid。
+每個配方：觸發 → 步驟 → 需要的控制項 → 注意。`<id>` 一律以計畫的 `C*` 表示，建置後由 builder 換成 itemid：步驟第一個參數的 `<C_out>` 是**寫入目標，換成數字**（`form_build` 寫 `{C_out}` 會自動換成數字）；`A<C_src>` 是讀取欄位內容，換成 `A<itemid>`（`form_build` 寫 `{C_src}`）。
 
 ### R1 一鍵病歷摘要（HIS 資料 → LLM）
 - 觸發：按鈕「整理病歷」。
@@ -140,6 +142,16 @@
 - 計算式可用 `ATTACHCOUNT(<C_box>)`（項目數）做提示，例 `IF(ATTACHCOUNT(<C_box>) > 0, "", "尚未放入附件")`。
 - 揭露：`W_AI_DATAFLOW` 列出每一步送出的容器、可放入的類型與模型；`ATTACHTRANSCRIBE` 列為送語音服務。
 - 限制：附件與逐字稿不存檔；一次送出的請求上限約 19 MB（影像多時減少張數或 PDF 頁面影像）；flag 關閉時 `LLMATTACH`、`ATTACHTRANSCRIBE`、`ATTACHTEXT`、`ATTACHCOUNT` 回 `E_FEATURE_DISABLED`，改版表單裡既有的原封保留、以 warning 列出。
+
+### R12 一次口述、擷取多個欄位（生命徵象等）
+- 觸發：同 R4；逐字稿寫入 `C_raw` 後，每個目標欄位一個 `LLMQUERY`：
+  ```
+  VOICETOTEXT(<C_raw>, 'ASUS'),
+  LLMQUERY(<C_sbp>, IF(LEN(A<C_raw>) < 5, "not available", CONCATENATE("只根據下列逐字稿，擷取收縮壓（mmHg）。只回答數字；沒有提到回答 not available。只提供答案。逐字稿：", A<C_raw>)), "nemotron35"),
+  LLMQUERY(<C_hr>, …同上，改擷取心跳…, "nemotron35")
+  ```
+- 注意：目前**沒有**「一次 LLM 回覆拆進多個欄位」的做法（計算式沒有可靠的字串切分可用），每欄一步、依序等待，欄位多時整串要等比較久；要快就改成一個 `LLMQUERY` 輸出「欄位名: 值」多行到一個 textarea（`PromptPatterns.md` 樣板 B），由使用者核對後自行填入結構化欄位。
+- 另放一顆「依逐字稿重新擷取」按鈕（同樣步驟、不含 `VOICETOTEXT`），讓使用者改過逐字稿後不必重錄；兩顆按鈕的步驟相同，會有 `W_MACRO_DUPLICATE_STEPS`，修改時兩顆都要改。
 
 ## 4. 建置與驗證
 

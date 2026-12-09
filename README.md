@@ -518,6 +518,7 @@ qwen 系列模型（`qwen3627b`、`qwen332b` 與思考版）院方建議不採�
 | `/strucmed:strucmed-form` | **入口**：確認環境、判定意圖、分流到下列流程 | `<表單需求>`，或 `改版 <檔案或範本ID>`、`預覽 <draft_id>`、`調校 <draft_id> <itemid>`、`上架 <draft_id>`、`app <範本ID>` |
 | `/strucmed:connect-strucmed` | 檢查並建立與 strucmed API v2、LlmGateway、FMapi 的連線 | — |
 | `/strucmed:create-form` | 設計新表單：需求 → 草案直接建 draft → 預覽頁審閱 → 定稿（G2）→ 上架或輸出 | `<表單目的與臨床情境>` |
+| `/strucmed:compose-form` | 母表單＋子表單：子表單逐張建立上架（或沿用既有範本）→ 母表單段落綁定子表單範本 ID 與字典（HIS 內雙擊段落開子表單、帶回文字）→ `online_subform_check` → 母表單定稿 G2。平台只支援一層；規則見 [references/SubformRules.md](references/SubformRules.md) | `<母表單目的>` 或 `改版 <母表單範本ID>` |
 | `/strucmed:edit-form` | 以既有 `.htm`／`.json`／線上範本為範本改版，原結構原封保留 | `<來源> <要改什麼>` |
 | `/strucmed:verify-runtime` | 以 HIS 端 runtime 的本機離線副本開 draft 的預覽頁：給可點的連結與 HIS 文字輸出，你在頁面上填值、看計算結果、留意見；有巨集時實跑一次，截圖只在你要求時做 | `<draft_id>` |
 | `/strucmed:tune-prompt` | 調校單一 LLM 按鈕的提示詞：依 PromptPatterns 改寫、formula_check、選用去識別化樣本試跑比較模型，再寫回 draft | `<draft_id> <itemid> [模型別名]` |
@@ -680,9 +681,9 @@ strucmed-plugin/
 ├── plugin.json、mcp_config.json、hooks.json、rules/AGENTS.md  # Antigravity 版 plugin（3.5.0 起）
 ├── AGENTS.md                # 所有 agent 與 skill 的共同規則
 ├── feature-flags.json       # 功能開關（online／llmgateway／fmapi 自動；templateUpdate 開；dictionaryWrite 開）
-├── skills/                  # 10 個 skill（見上表）
+├── skills/                  # 11 個 skill（見上表）
 ├── agents/                  # form-planner、form-builder、form-reviewer、app-builder、dictionary-annotator
-├── references/              # 設計規則、計算式與巨集、提示詞樣板、巨集工作流配方、表格頁籤規則與版面樣板、閘門、上架與 APP 流程、模型白名單、安全不變量
+├── references/              # 設計規則、計算式與巨集、提示詞樣板、巨集工作流配方、表格頁籤規則與版面樣板、子表單綁定、閘門、上架與 APP 流程、模型白名單、安全不變量
 ├── hooks/                   # UserPromptSubmit 安全提醒、PreToolUse 核准檢查、PostToolUse workflow-log；antigravity/＝Antigravity 版 G2 定稿
 ├── scripts/                 # check-env、verify-plan、preview、scaffold-form-app、check-app-dist、report-issue
 ├── templates/form-app/      # B2 表單 APP 範本＋ H0 Docker

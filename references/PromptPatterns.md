@@ -36,10 +36,11 @@ Calx 字串規則（寫錯會整段失效）：文字一律加雙引號；串接
 要點：
 - 拼錯或停用的名稱**不報錯**，靜默改用預設模型；LLMvision 用非視覺模型也不報錯，而是**編造影像內容**（GitBook 實測把紅藍測試圖說成含「陽光黃」）。`formula_check` 會攔（`E_LLM_MODEL_UNKNOWN`、`E_LLM_MODEL_NO_VISION`）。
 - 思考模式（`tnemotron35`）回覆慢、token 多；只在鑑別診斷、依準則判斷、多條件比對用，整理、摘要、擷取用 `nemotron35`。要每次輸出一致（固定格式）用 `tnemotron35-low`。
+- 回答每次差異太大時：先確認用的是不是思考版（`tnemotron35`），整理、摘要、擷取改用 `nemotron35`；再把輸出格式、字數、「無法判斷時寫 not available」寫進提示詞。平台 20261209 起這兩個系列的預設 temperature 已調低（不思考 0.1，思考 0.2、`-low` 0.1）；還要更固定時才用 `LLMQUERY` 的第 4 個參數 `temp`（`FormulaMacroRules.md`，`W_LLM_TEMP_PLATFORM`），思考模式不要寫 0。
 - `gemma4_31b`／`tgemma4_31b(-low/-medium/-high)`（Gemma 4 31B，上下文約 65K）可用時（白名單快取有 `Gemma-4-31b`）是推理的替代選擇；後綴只調回答的變化程度，**不能調思考長短**（要調思考長短用 `tnemotron35` 系列）；長篇病歷仍用 `nemotron35`（`ModelWhitelist.md` §1、§3）。
 - `nemotron35`、`gemma4_31b` 系列**只經院內 LlmGateway**（`W_LLM_MODEL_GATEWAY_ONLY`）：站台沒啟用 Gateway 時 `LLMQUERY` 不送出；院外站台忽略巨集的模型代號，改用使用者選的院外模型（`ModelWhitelist.md` §6）。計畫與交付說明都要寫這個前提。
 - **落日模型不得使用**：qwen 系列院方建議不採用，2027-01-01 自 LlmGateway 下架（`ModelWhitelist.md` §5）；新寫或改到的巨集 `E_LLM_MODEL_SUNSET`。
-- 一次送入的資料量要在上下文內：`GETTEXT()` 會送整份報告全文，`LABDATA.InDays(180)`、`OPDATA.InDays(90).GetAllJson()` 可能很長；超過就截斷或改天數。
+- 一次送入的資料量要在上下文內：`GETTEXT()` 會送整份報告全文，`LABDATA.InDays(180)`、`OPDATA.InDays(90).GetAllJson()` 可能很長；超過就截斷或改天數。prompt 帶入 3 個以上 HIS 參照的整段資料（`GetAllString`／`GetAllJson`）、單一來源超過 180 天、或合計超過 360 天時 lint 回 `W_PROMPT_INPUT_LARGE`：縮短天數、只要最新一筆的改 `GetLatestString`，或拆成數步（每步只帶相關的來源）。
 
 ## 3. 骨架
 
@@ -109,6 +110,7 @@ IF(LEN(A16) < 10,
 |---|---|---|
 | `W_PROMPT_NO_GUARD` | prompt 引用欄位或 `GETTEXT()`／`GETVALUE()`，但沒有 `IF(LEN(...)` 防呆 | 套 §3 骨架 |
 | `W_PROMPT_NO_SCOPE` | prompt 字串裡沒有「只根據／only based on」「not available／無資料」「只提供答案／answer only」任一句 | 補 P2～P4 |
+| `W_PROMPT_INPUT_LARGE` | prompt 帶入 3 個以上 HIS 參照的整段資料、單一來源超過 180 天或合計超過 360 天 | 縮短天數、改 `GetLatestString` 或拆步驟（§2） |
 | `W_VISION_NO_FOLLOWUP` | 巨集有 LLMvision 但之後沒有 LLMQUERY | 依 D 樣板接力，或確認只要描述 |
 | `W_AI_IDENTIFIER` | prompt 帶入 `G_CHTNO()`、`G_USERNM()` 等 | 移除 |
 | `W_LLM_NOT_AWAITED` | LLMQUERY 寫在 IF 內或大小寫不對 | 條件改寫進 prompt（P7） |

@@ -95,6 +95,7 @@ function handler(req, res) {
       if (!behavior.oldPresets && qp !== null && !['true', 'false', '1', '0'].includes(qp)) return err(res, 400, 'E_INVALID_INPUT', 'presets 只接受 true／false');
       if (omit) res.setHeader('X-Strucmed-Presets', 'omitted');
       const presets = omit ? [] : (behavior.presets || FAKE_PRESETS);
+      if ((behavior.missingTemplates || []).includes(m[1])) return err(res, 404, 'E_NOT_FOUND', '找不到範本');
       const saved = templates.get(m[1]);
       let pkg;
       if (saved) { res.setHeader('ETag', '"' + saved.sha256 + '"'); pkg = fakePackage(m[1], saved.template, saved.form, presets); }
@@ -1379,4 +1380,46 @@ test('online_folder_list defaults to 10 concise rows and says how many are left'
     assert.equal(big.data.items.length, 76);
     assert.equal(big.data.more, undefined);
   } finally { delete behavior.bigFolder; }
+});
+
+// 子表單綁定：online_subform_check 逐一讀子表單（唯讀），回 missing／巢狀／沒有回傳文字／從清單選
+test('online_subform_check：子表單存在、不存在、又綁子表單、沒有回傳文字、從清單選；不寫入', async () => {
+  await browserLogin(mcp, {});
+  const dict = { name: '子表單段落', comment: '母表單段落' };
+  const nestedForm = [{ itemtype: 'form', itemid: 1, authread: ['doctor'], authwrite: ['doctor'], gettext: false,
+    item: [{ datatype: 'textarea', itemid: 2, datavalue: '', dictionary: 'x', dicid: 'D1', dicrole: 'tohis', fromTemplate: true, fromTemplateID: 'T-1' }] },
+    { itemtype: 'javascript', content: '' }, { itemtype: 'iot', sheetid: 'T-NEST', templateID: 'T-NEST', editorver: '1.6' }];
+  templates.set('T-NEST', { sha256: 'n'.repeat(8), template: { name: '巢狀子表單' }, form: nestedForm });
+  templates.set('T-CHILD', { sha256: 'c'.repeat(8), template: { name: '跌倒子表單' }, form: ONLINE_FORM });
+  behavior.missingTemplates = ['T-GONE'];
+  try {
+    const d = (await mcp.call('form_create', { name: '母表單', dept_no: 'APP' })).data.draft_id;
+    const a = (await mcp.call('form_add_area', { draft_id: d, title: '評估' })).data.area_itemid;
+    const add = async ctl => (await mcp.call('form_add_control', { draft_id: d, area_itemid: a, control: { datatype: 'textarea', dictionary: dict, ...ctl } })).data.itemid;
+    const ok = await add({ from_template_id: 'T-CHILD' });
+    const nest = await add({ from_template_id: 'T-NEST' });
+    const gone = await add({ from_template_id: 'T-GONE' });
+    const pick = await add({ from_template: true });
+    reqs = [];
+    const r = await mcp.call('online_subform_check', { draft_id: d });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(reqs.every(q => q.method === 'GET'), '只有讀取');
+    assert.deepEqual(reqs.map(q => q.path).sort(), ['/strucmed/api/v2/templates/T-CHILD', '/strucmed/api/v2/templates/T-GONE', '/strucmed/api/v2/templates/T-NEST']);
+    assert.ok(reqs.every(q => new URLSearchParams(q.search).get('presets') === 'false'));
+    const by = id => r.data.bindings.find(b => b.itemid === id);
+    assert.equal(by(ok).status, 'ok');
+    assert.equal(by(ok).name, '跌倒子表單');
+    assert.equal(by(ok).returns_text, true);
+    assert.equal(by(nest).status, 'ok');
+    assert.deepEqual(by(nest).nested_itemids, [2]);
+    assert.equal(by(gone).status, 'missing');
+    assert.equal(by(pick).status, 'picker');
+    assert.equal(r.data.ok, false);
+    const all = [...r.data.errors, ...r.data.warnings].join('\n');
+    assert.match(all, /E_SUBFORM_NESTED/);
+    assert.match(all, /E_SUBFORM_MISSING/);
+    assert.match(all, /W_SUBFORM_NO_TEXT/);
+    assert.match(all, /W_SUBFORM_PICKER/);
+    assert.equal(JSON.stringify(r.data).includes('PRESET-SENTINEL'), false, '不帶片語');
+  } finally { delete behavior.missingTemplates; templates.delete('T-NEST'); templates.delete('T-CHILD'); }
 });

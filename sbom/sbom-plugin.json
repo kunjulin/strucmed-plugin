@@ -3,19 +3,19 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-06T15:54:50.242Z",
+    "timestamp": "2026-12-09T12:43:20.674Z",
     "tools": [
       {
         "vendor": "Chang Gung Memorial Hospital",
         "name": "strucmed-plugin scripts/sbom.mjs",
-        "version": "3.21.2"
+        "version": "3.23.0"
       }
     ],
     "component": {
       "type": "application",
       "bom-ref": "strucmed-plugin",
       "name": "strucmed",
-      "version": "3.21.2",
+      "version": "3.23.0",
       "supplier": {
         "name": "Chang Gung Memorial Hospital（長庚醫療財團法人）",
         "url": [
@@ -63,7 +63,7 @@
       "type": "application",
       "bom-ref": "strucmed-mcp",
       "name": "strucmed-mcp",
-      "version": "2.23.3",
+      "version": "2.25.0",
       "description": "MCP 伺服器（Node ESM）。自有程式，執行期零第三方相依（package.json 的 dependencies 是空的，沒有 node_modules）。",
       "supplier": {
         "name": "Chang Gung Memorial Hospital（長庚醫療財團法人）",
@@ -184,5 +184,5 @@
       ]
     }
   ],
-  "serialNumber": "urn:uuid:aa420dd6-7d3e-cb8a-713e-23f88cfebde7"
+  "serialNumber": "urn:uuid:c70eb143-cc52-a690-e05a-e925d2b590b5"
 }

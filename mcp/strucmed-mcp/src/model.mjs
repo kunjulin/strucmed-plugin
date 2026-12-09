@@ -80,6 +80,29 @@ export function styleOf(n) {
   return Object.keys(out).length ? out : null;
 }
 
+// 子表單綁定（段落輸入框「指定子表單」；平台 web/js/scripts.js:3359-3370、TempHtml.js:4201-4222、LoadReadonlyChildTemplate）：
+// fromTemplate＝雙擊開子表單（段落唯讀、文字由子表單帶回），fromTemplateID＝子表單的範本 ID（sheetID），空白＝雙擊時從清單選。
+// 子表單紀錄以母表單段落的字典 ID（dicid）當 recType 對回母表單，所以一定要綁字典（編輯器存檔也擋）；這個檢查在 tool 與 form_validate 做。
+export const TEMPLATE_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // 與伺服器 TemplatePackage.IsValidId 相同
+// from_template（bool）／from_template_id（字串）→ { fromTemplate, fromTemplateID }；只給其中一個時另一個沿用 now
+export function subformFields(c, now = {}) {
+  const out = { fromTemplate: !!now.fromTemplate, fromTemplateID: String(now.fromTemplateID || '') };
+  if (c.from_template_id !== undefined && c.from_template_id !== null) {
+    const id = String(c.from_template_id).trim();
+    if (id && !TEMPLATE_ID_RE.test(id)) fail(E.INVALID_INPUT, `from_template_id「${id.slice(0, 70)}」格式不正確：範本 ID 只有英數與 -，最多 64 字（線上範本 ID，可用 online_folder_list 或 online_template_get 確認）`);
+    out.fromTemplateID = id;
+    if (id) out.fromTemplate = true;
+  }
+  if (c.from_template !== undefined && c.from_template !== null) {
+    out.fromTemplate = !!c.from_template;
+    if (!out.fromTemplate) {
+      if (c.from_template_id) fail(E.INVALID_INPUT, 'from_template:false 會解除子表單綁定，不能同時給 from_template_id');
+      out.fromTemplateID = '';
+    }
+  }
+  return out;
+}
+
 const furtherStr = f => (Array.isArray(f) && f.length ? f.map(n => String(parseInt(n, 10))).join(',') : '');
 
 export function buildControl(itemid, c) {
@@ -104,11 +127,8 @@ export function buildControl(itemid, c) {
     o.numpad = !!c.numpad;
     if (o.minval !== '' && o.maxval !== '' && Number(o.minval) > Number(o.maxval)) fail(E.INVALID_INPUT, 'minval 大於 maxval');
   }
-  if (dt === 'textarea') {
-    if (c.from_template_id) fail(E.UNSUPPORTED, '子表單綁定（from_template_id）排在 v1');
-    o.fromTemplate = false;
-    o.fromTemplateID = '';
-  }
+  if (dt !== 'textarea' && (c.from_template !== undefined || c.from_template_id !== undefined)) fail(E.INVALID_INPUT, 'from_template／from_template_id（子表單綁定）只適用段落輸入框（textarea）');
+  if (dt === 'textarea') Object.assign(o, subformFields(c, { fromTemplate: false, fromTemplateID: '' }));
   if (dt === 'calendar') {
     o.format = c.format || 'date';
     if (!['date', 'time', 'datetime'].includes(o.format)) fail(E.INVALID_INPUT, 'calendar.format 必須是 date/time/datetime');

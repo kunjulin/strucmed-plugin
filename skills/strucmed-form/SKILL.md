@@ -3,7 +3,7 @@ name: strucmed-form
 description: >
   長庚結構化病歷 2.0（StrucMed）表單製作的入口：依使用者意圖分流到設計新表單、改版既有表單、runtime 驗證、上架與表單 APP。
   USE WHEN 使用者提到 StrucMed、結構化病歷 2.0、結構化表單、表單編輯器，但還看不出要做哪一件事（新表單、改版、預覽、字典、提示詞、上架、APP），
-  或問規則、問某個控制項怎麼寫。意圖已明確時直接用對應的流程 skill（create-form、edit-form、verify-runtime、dictionary-assist、tune-prompt、
+  或問規則、問某個控制項怎麼寫。意圖已明確時直接用對應的流程 skill（create-form、compose-form、edit-form、verify-runtime、dictionary-assist、tune-prompt、
   publish-form、build-form-app），不必先經過這裡。不處理：病人資料下載、刪除或覆寫線上表單與字典、直接寫入倉儲、在對話中要求密碼。
 user-invocable: true
 argument-hint: "<表單需求，或：改版 <檔案或範本ID> | 預覽 <draft_id> | 調校 <draft_id> <itemid> | 上架 <draft_id> | app <範本ID>>"
@@ -34,6 +34,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-env.mjs" --workspace <workspace>
 | 使用者要做什麼 | 載入 | 備註 |
 |---|---|---|
 | 設計一張新表單 | `create-form` | 需求一次問完 → 草案直接建 draft → 預覽頁審閱迴圈 → 定稿 G2（驗證＋字典＋上架一次核准）→ 上架或輸出 |
+| 母表單＋子表單：大表單拆成幾張子表單、段落雙擊開子表單 | `compose-form` | 子表單逐張建立上架 → 母表單段落綁定範本 ID 與字典 → `online_subform_check` → 母表單 G2；需要線上模式，平台只支援一層；規則 `references/SubformRules.md` |
 | 以既有表單為範本改版、加欄位 | `edit-form` | 來源可以是使用者提供的 `.htm`／`.json`，或線上範本（`online_template_get`） |
 | 預覽表單、看計算式與 HIS 文字輸出 | `verify-runtime` | 需要 draft 已存在；預設只給連結與文字輸出 |
 | 這個欄位要綁哪個字典、別科有沒有現成的字典、幫字典寫補述、整理既有表單的字典讓別的表單引用 | `dictionary-assist` | 模式 1 找字典引用、2 G2 前以 CSV 補述、3 既有表單補述；寫入既有字典的補述要線上模式 |

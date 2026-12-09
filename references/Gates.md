@@ -76,6 +76,8 @@ embed 區塊在「### 結構」佔一列（`A5 | 決策支援（embed） | — |
 
 - 寫回欄位（outputs）要先列在「### 結構」：textbox／textarea／numberbox，要進倉儲就綁字典；不能放在群組、彈出片語內，也不能被兩個 embed 寫。
 
+子表單綁定的段落：在「### 結構」照常一列（datatype `textarea`，字典必填），備註寫 `子表單→<範本 ID>`（雙擊時從清單選寫 `子表單→清單選`）；規則見 `references/SubformRules.md` §4。
+
 ### 版面配置（有固定表格、頁籤或動態表格時才有）
 每個表格一段，用文字畫出格線（列寬 → 各格的說明文字與 `C*`；頁籤與動態表格列出 `index` 與標題），格式見 `references/LayoutPatterns.md` §6。builder 照它的順序建格子，reviewer 拿它對 `form_preview`。
 ```
@@ -144,6 +146,13 @@ Revision: 1
 - W_AI_DATAFLOW：…
 - W_EMBED_DATAFLOW：…（有嵌入頁面時；主機、參數、寫回欄位）
 - W_NOPATIENT_FORM：…（非病人表單時；站台是否支援、紀錄只有本人查得到、HIS 內不能存檔、不要用倉儲以病歷號查詢）
+
+### 子表單（有綁定子表單的段落時才有）
+| 段落 | 子表單 | 範本 ID | 檢查 |
+|---|---|---|---|
+| #12 跌倒評估： | 跌倒評估 | T-9001 | ok（回傳文字） |
+- online_subform_check：error 0、warning n（本文在「### 警告」）；離線時寫「未經工具檢查」
+- 離線預覽開不了子表單：上架後依 `SubformRules.md` §5 實測
 
 ### HIS 文字輸出
 - 模式：histextbyblock；回 HIS 的區塊：…
