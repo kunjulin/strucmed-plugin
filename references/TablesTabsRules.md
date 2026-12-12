@@ -27,3 +27,33 @@
 - **報告文字**：固定表格同一列的格子**直接相接、沒有分隔**，說明文字要以空白或標點收尾；列向動態表格不含列標題。
 - **標題**不能有半形單引號。`visible_title`（可見標題行）只適用文字區塊；頁籤、固定表格、動態表格要讓使用者看到標題，放在前一個文字區塊的最後一行（或第一格控制項的說明文字）。新區塊預設加在表單最後，`form_add_area` 帶 `after_itemid` 可插在指定區塊之後。
 - 用 `form_preview`（tree）時，格子會標出 `[row r] [col c]`、`[index i]`，可直接對應 `cell` 參數。有動態表格或頁籤時，也要跑 §2c runtime 驗證（按「+」新增列、切換頁籤）。
+
+## 把區塊放進頁籤、左右並排（mount／layout，平台 20261212 起）
+
+範本仍是一維的區塊陣列；多了兩個**區塊排版屬性**，由 runtime 在畫完之後搬移與分列。版型範例（復健科 PAC）見 `LayoutPatterns.md` §4 G。
+
+| 需求 | 屬性 | 寫法 |
+|---|---|---|
+| 頁籤的某一頁裡要放固定表格，或另一個文字區塊 | `mount` | 先建頁籤區塊，之後建的 `form`／`formtable` 帶 `mount: { tab: <頁籤區塊 itemid>, page: <pageid 或頁籤名稱> }`；`form_build` 寫 `tab: "{TAB}"` |
+| 兩、三個區塊左右並排（例：左欄頁籤 8、右欄預覽 4） | `layout` | 相鄰的區塊各帶 `layout: { row: "r1", span: 8 }`、`{ row: "r1", span: 4, sticky: true }` |
+
+- **頁籤頁代號 `pageid`**：`form_add_area`（tab1／tab2）每一頁都輸出穩定的 `pageid`（預設 `p1`、`p2`…，`page_ids` 可自訂，只能用英數字、底線、連字號，同一個頁籤內不重複），回傳的 `pages` 列出每一頁的 `index`、`title`、`pageid`。`mount.page` 存的是 pageid，所以**頁籤改名、增減頁籤時既有 pageid 不變**，掛載不會斷；匯入的舊表單頁籤沒有 pageid 時，第一次被掛載才補上，其他原樣保留。
+- **mount 的規則**（`form_validate` 比照編輯器保存前的檢查）：
+  - 只有文字區塊 `form` 與固定表格 `formtable` 可以放（`E_MOUNT_TYPE`）；動態表格、圖片、頁籤本身不行（平台列為第二階段）。
+  - `tab` 要指到存在的 `tab1`／`tab2`（`E_MOUNT_TARGET`），`page` 要是那個頁籤的某一頁（`E_MOUNT_PAGE`）；`page` 省略＝第一頁，工具會填上實際的 pageid。
+  - 被放入的區塊**必須排在頁籤區塊之後**（`E_MOUNT_ORDER`）：建置順序就是先頁籤、再它的內容。同一頁放多個區塊時，依範本順序由上往下排，接在該頁自己的控制項（`cell: {index}`）之後。
+  - `mount` 與 `layout` 不能同時設（`E_MOUNT_LAYOUT`）：放進頁籤的區塊跟著頁籤走，要並排的是頁籤區塊本身。
+  - 被放入的區塊**仍是獨立的區塊**：itemid、權限、回傳文字、字典角色都照自己的設定；固定表格裡的欄位照樣存檔、可綁字典、可計算（包含使用者沒切到的那一頁）。
+  - **報告文字**：接在該頁「[頁籤名稱:]」的內容之後，所以頁籤名稱仍是 HIS 文字的鍵；頁籤頁本身沒有控制項、只放被掛載的區塊時不算空白（不報 `W_EMPTY_AREA`）。
+  - 頁籤還有區塊掛著時：`form_remove_area` 拒絕刪除頁籤，`form_update_area`（`titles`）拒絕刪掉那一頁（`E_REF_BROKEN`，`details.mounted` 列出區塊），先 `form_update_area` 帶 `mount: false` 取消或改掛。
+- **layout 的規則**：
+  - 12 等分；**相鄰**且 `row` 相同的區塊排在同一列（中間夾了別的區塊就是 `E_LAYOUT_ADJACENT`；放進頁籤的區塊不算夾在中間）。
+  - 一列 2–3 個（只有一個 `E_LAYOUT_ROW_SINGLE`、超過三個 `E_LAYOUT_ROW_MAX`），`span` 是 1–12 的整數（`E_LAYOUT_SPAN`）、同列合計要等於 12（`E_LAYOUT_ROW_SUM`）。常用 `8＋4`、`6＋6`、`4＋4＋4`。
+  - `sticky: true`：這一欄捲動時固定在畫面上方，給右欄的文字預覽或說明用；一列通常只設一欄。
+  - 高度 `fill` 的嵌入頁不能並排（`E_LAYOUT_EMBED_FILL`）。
+  - 整列的檢查要等區塊都建好才有意義，所以在 `form_validate`（`form_build` 建完會自動跑）；`form_add_area` 只檢查單一區塊的值。
+  - 畫面太窄時依範本順序上下堆疊；報告文字與存檔順序一律照範本順序，不受並排影響。
+- **修改**：`form_update_area` 帶 `mount`／`layout` 設定或改值，帶 `false` 取消；區塊與欄位的 itemid 都不變。
+- **改版既有表單**：匯入的 `mount`／`layout`／`pageid` 原樣保留並照樣輸出；原表單既有、這次沒動到的問題只列 warning（原表單既有），動過的才是 error。
+- **需要的 runtime（交付時要告知，`W_LAYOUT_RUNTIME`）**：平台 `TempHtml.js` 20261212 以上（2.0 runtime）。IE11 的 `temp.html` 與尚未同步的舊站 `/go/` 不認得這兩個屬性，區塊**依範本順序往下排**（頁籤頁是空的、被掛載的表格排在頁籤下方）；欄位值、報告文字與存檔不受影響。所以範本順序本身要排得通：降級時讀起來仍是「基本資料 → 頁籤 → 各量表 → 預覽」。
+- `form_preview`（tree）：頁籤頁標 `(pageid X)` 與「↳ 這一頁另放入：區塊 #N」，區塊標「放入頁籤 #T「頁名」頁」「並排 列 r1：寬 8/12（同列 #a=8 | #b=4）」。html 預覽頁要本機 runtime 副本也是 20261212 以上才看得到實際版面（`W_PREVIEW_LAYOUT_RUNTIME`，`RuntimeVerification.md` §1）。

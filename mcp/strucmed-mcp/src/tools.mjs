@@ -7,7 +7,7 @@ import { E, fail, ToolError } from './errors.mjs';
 import * as store from './store.mjs';
 import * as dict from './dictionary.mjs';
 import * as dc from './dictcomment.mjs';
-import { buildControl, toFormJson, buildStructuredArea, buildEmbedArea, embedConfig, EMBED_FIELDS, checkTitle, cellKind, AREA_TYPES, FORMTABLE_PATTERNS, DATATYPES_V01, DATATYPES_V02, DATATYPES_ALL, ATTACH_KINDS, attachFields, subformFields, LABEL_FORMATS, RUNTIME_ROLE, applyStyle, isNoPatient, applyOptionsToIot, NOPATIENT_CODE, NOPATIENT_NOTE, APPLIST_KEY_RULES, APPLIST_SORTS, APPLIST_IOT_KEYS, appListOf } from './model.mjs';
+import { MOUNT_TYPES, TAB_TYPES, LAYOUT_RUNTIME_VER, ensurePageIds, layoutValue, areaMount, areaLayout, setAreaProp, buildControl, toFormJson, buildStructuredArea, buildEmbedArea, embedConfig, EMBED_FIELDS, checkTitle, cellKind, AREA_TYPES, FORMTABLE_PATTERNS, DATATYPES_V01, DATATYPES_V02, DATATYPES_ALL, ATTACH_KINDS, attachFields, subformFields, LABEL_FORMATS, RUNTIME_ROLE, applyStyle, isNoPatient, applyOptionsToIot, NOPATIENT_CODE, NOPATIENT_NOTE, APPLIST_KEY_RULES, APPLIST_SORTS, APPLIST_IOT_KEYS, appListOf } from './model.mjs';
 import { validateDraft, scriptFindings, tableControlIds, hisTextKeyFindings, DEFERRABLE, EMBED_DEFERRABLE } from './validate.mjs';
 import { validateForm as embedValidateForm, summarize as embedSummarize, summaryText as embedSummaryText } from './embed.mjs';
 import { lintFormula, lintMacro, lintHisQuery, lintPrompt } from './scriptlint.mjs';
@@ -311,7 +311,7 @@ function dropTitleLine({ items, at }) {
 }
 // form_update_area 的 titles：頁籤（tab1/tab2）與動態表格（table1/table2）的格子標題。titles 是改完後的完整清單：
 // 名稱相同的保留原格子（含欄位），其餘依序沿用剩下的格子（改名），多出來的新增空白格子，沒用到的舊格子刪除（裡面有控制項就拒絕）
-function retitleCells(a, type, titles) {
+function retitleCells(a, type, titles, d) {
   if (!['tab1', 'tab2', 'table1', 'table2'].includes(type)) fail(E.UNSUPPORTED, `titles 只適用頁籤（tab1／tab2）與動態表格（table1／table2）；區塊 #${areaNode(a).itemid} 是 ${type}${type === 'form' ? '，標題請用 title' : '，固定表格的格子沒有標題'}`);
   if (!Array.isArray(titles) || !titles.length) fail(E.INVALID_INPUT, 'titles 至少要有一個');
   if (titles.length > 20) fail(E.INVALID_INPUT, `${type} 最多 20 個標題`);
@@ -323,10 +323,16 @@ function retitleCells(a, type, titles) {
   const rest = old.map((c, j) => j).filter(j => !used.has(j));
   for (let k = 0; k < from.length; k++) if (from[k] < 0 && rest.length) { from[k] = rest.shift(); used.add(from[k]); }
   const removed = rest.map(j => ({ index: j, title: old[j].datatitle || '', controls: old[j].item.filter(isControl).map(n => Number(n.itemid)), texts: old[j].item.filter(n => n.datatype === 'text' && String(n.datavalue || '').trim()).length }));
+  // 要刪的頁籤頁裡還掛著區塊（mount）時拒絕：先把那些區塊改掛到別頁或取消掛載
+  const mountedAt = j => (d ? d.areas.filter(x => areaMount(x) && String(areaMount(x).tab) === String(a.area.itemid) && old[j].pageid !== undefined && String(areaMount(x).page) === String(old[j].pageid)).map(x => Number(areaNode(x).itemid)) : []);
+  const hosting = rest.map(j => ({ title: old[j].datatitle || '', areas: mountedAt(j) })).filter(r => r.areas.length);
+  if (hosting.length) fail(E.REF_BROKEN, `要刪的頁籤頁裡還掛著區塊：${hosting.map(r => `「${r.title}」區塊 #${r.areas.join('、#')}`).join('；')}；請先 form_update_area 把這些區塊的 mount 改到別頁或設成 false，這次什麼都沒有改`, { mounted: hosting });
   const busy = removed.filter(r => r.controls.length);
   if (busy.length) fail(E.INVALID_INPUT, `要刪的${cellKind(type) === 'tab' ? '頁籤' : '格子'}還有控制項：${busy.map(r => `「${r.title}」#${r.controls.join('、#')}`).join('；')}；請先 form_move_control 搬走或 form_remove_control，這次什麼都沒有改`, { removed: busy });
   const cells = want.map((t, k) => (from[k] >= 0 ? { ...old[from[k]], datatitle: t } : { itemtype: 'td', datatitle: t, item: [] }));
-  const mapping = want.map((t, k) => ({ index: k, title: t, from: from[k] >= 0 ? from[k] : null, ...(from[k] >= 0 && old[from[k]].datatitle !== t && { was: old[from[k]].datatitle || '' }) }));
+  // 頁籤頁的 pageid：沿用的頁保留原代號（改名、調換順序都不變），新增的頁補一個沒用過的；原表單的頁籤本來沒有 pageid 時不動它
+  if (cellKind(type) === 'tab' && (!a.imported || old.some(c => c.pageid !== undefined))) ensurePageIds(cells);
+  const mapping = want.map((t, k) => ({ index: k, title: t, ...(cells[k].pageid !== undefined && { pageid: cells[k].pageid }), from: from[k] >= 0 ? from[k] : null, ...(from[k] >= 0 && old[from[k]].datatitle !== t && { was: old[from[k]].datatitle || '' }) }));
   const warnings = removed.filter(r => r.texts).map(r => `W_CELL_TEXT_REMOVED：刪除的「${r.title}」裡有 ${r.texts} 段說明文字，一併刪除`);
   if (mapping.some(m => m.from === null)) warnings.push('W_EMPTY_CELL：新增的格子是空的，請用 form_add_control 帶 cell: {index} 加欄位');
   return { cells, mapping, removed: removed.map(({ index, title }) => ({ index, title })), warnings };
@@ -347,6 +353,65 @@ function embedNow(d, area) {
   if (at >= 0) form[at] = area; else form.push(area);
   const mine = embedValidateForm(form).filter(f => f.itemid === String(area.itemid));
   return { errors: mine.filter(f => !EMBED_DEFERRABLE.has(f.code)), deferred: mine.filter(f => EMBED_DEFERRABLE.has(f.code)).map(f => `${f.code}：${f.message}（之後補上欄位或 form_update_area 修正；form_validate 會再檢查）`) };
+}
+// 區塊排版屬性（form_add_area、form_update_area、form_build 共用；平台 TempHtml.js ${LAYOUT_RUNTIME_VER} 起）
+const LAYOUT_NOTE = `需要平台 TempHtml.js ${LAYOUT_RUNTIME_VER} 以上（2.0 runtime）；IE11 的 temp.html 與尚未同步的舊站 /go/ 不認得，區塊照範本順序往下排，欄位值、報告文字與存檔不受影響`;
+const LAYOUT_PROPS = {
+  mount: { type: ['object', 'boolean', 'null'], description: '把這個區塊放進頁籤的某一頁（只適用文字區塊 form 與固定表格 formtable）：{ tab: 頁籤區塊 itemid（form_build 可寫 "{T1}"）, page: 頁籤頁代號 pageid 或頁籤名稱（省略＝第一頁） }。' +
+    '區塊仍是獨立的區塊（權限、回傳文字、字典角色照自己的設定），必須排在頁籤區塊之後；報告文字接在該頁「[頁籤名稱:]」的內容之後。不能與 layout 同時設。form_update_area 帶 false 取消。' + LAYOUT_NOTE,
+    properties: { tab: { type: ['number', 'string'], description: '頁籤區塊（tab1／tab2）的 itemid' }, page: { type: 'string', description: '頁籤頁的 pageid（form_add_area 回傳的 pages）或頁籤名稱；省略＝第一頁' } } },
+  layout: { type: ['object', 'boolean', 'null'], description: '左右並排：{ row: 列代號（例 "r1"）, span: 1–12, sticky: true（選用，捲動時這一欄固定在畫面上方，適合右欄的文字預覽） }。' +
+    '相鄰且 row 相同的區塊排在同一列，一列 2–3 個、span 合計 12（例 8＋4）；畫面太窄時依範本順序上下堆疊。不能與 mount 同時設；高度 fill 的嵌入頁不能並排。form_update_area 帶 false 取消。整列的檢查在 form_validate（E_LAYOUT_*）。' + LAYOUT_NOTE,
+    properties: { row: { type: 'string', description: '列代號（英數、_、-，1–20 字）' }, span: { type: 'number', description: '12 等分中的寬度（1–12）' }, sticky: { type: 'boolean', description: '捲動時固定在畫面上方' } } }
+};
+const off = v => v === null || v === false;
+// mount 參數 → { value: { tab:'8', page:'pt' }, host, title }；頁籤沒有 pageid 時先補（同編輯器保存時的做法）
+function mountValue(d, entry, m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) fail(E.INVALID_INPUT, 'mount 必須是物件 { tab, page? }');
+  checkKeys(m, ['tab', 'page'], 'mount');
+  const self = areaNode(entry);
+  if (!MOUNT_TYPES.includes(self.itemtype)) fail(E.UNSUPPORTED, `只有文字區塊（form）與固定表格（formtable）可以放入頁籤；區塊 #${self.itemid} 是 ${self.itemtype}`);
+  const x = /^\s*[Aa]?(\d+)\s*$/.exec(String(m.tab === undefined || m.tab === null ? '' : m.tab));
+  if (!x) fail(E.INVALID_INPUT, 'mount.tab 必須是頁籤區塊的 itemid（數字；form_build 內可寫穩定 ID "{T1}"）');
+  const host = d.areas.find(a => Number(areaNode(a).itemid) === Number(x[1]));
+  if (!host || host === entry || !TAB_TYPES.includes(areaNode(host).itemtype)) fail(E.NOT_FOUND, `mount.tab 指的區塊 #${x[1]} ${host && host !== entry ? `是 ${areaNode(host).itemtype}，不是頁籤` : '不存在'}：要放入的對象必須是已建立的頁籤區塊（tab1／tab2）`);
+  const cells = host.area.item;
+  ensurePageIds(cells);
+  const want = m.page === undefined || m.page === null || String(m.page).trim() === '' ? null : String(m.page).trim();
+  const cell = want === null ? cells[0] : cells.find(c => String(c.pageid) === want) || cells.find(c => String(c.datatitle || '').trim() === want);
+  if (!cell) fail(E.NOT_FOUND, `頁籤 #${x[1]} 沒有「${want}」這一頁；可用的頁：${cells.map(c => `${c.pageid}（${c.datatitle || ''}）`).join('、')}`, { pages: cells.map(c => ({ pageid: c.pageid, title: c.datatitle || '' })) });
+  return { value: { tab: String(x[1]), page: String(cell.pageid) }, host, title: cell.datatitle || '' };
+}
+// 套用 mount／layout（entry 已放進 d.areas；失敗時丟例外、draft 不存檔）。undefined＝不動，null／false＝取消
+function applyPlacement(d, entry, { mount, layout }) {
+  const out = {};
+  const node = areaNode(entry);
+  if (mount !== undefined && !off(mount) && layout !== undefined && !off(layout)) fail(E.INVALID_INPUT, 'mount 與 layout 不能同時設定：放入頁籤的區塊不能再左右並排（要並排的是頁籤區塊本身）');
+  if (mount !== undefined) {
+    if (off(mount)) setAreaProp(entry, 'mount');
+    else {
+      if (areaLayout(entry) && layout === undefined) fail(E.INVALID_INPUT, `區塊 #${node.itemid} 已設定左右並排（layout）：放入頁籤前請一併帶 layout:false`);
+      const r = mountValue(d, entry, mount);
+      if (d.areas.indexOf(entry) < d.areas.indexOf(r.host)) fail(E.INVALID_INPUT, `放入頁籤的區塊必須排在頁籤區塊 #${r.value.tab} 之後（runtime 依範本順序處理）；請用 after_itemid 把它排到頁籤之後`);
+      const hosted = d.areas.filter(a => a !== entry && areaMount(a) && String(areaMount(a).tab) === String(node.itemid));
+      if (hosted.length) fail(E.INVALID_INPUT, `區塊 #${node.itemid} 裡還掛著其他區塊，不能再放入頁籤`);
+      setAreaProp(entry, 'mount', r.value);
+      out.mount = { ...r.value, title: r.title };
+    }
+  }
+  if (layout !== undefined) {
+    if (off(layout)) setAreaProp(entry, 'layout');
+    else {
+      if (areaMount(entry)) fail(E.INVALID_INPUT, `區塊 #${node.itemid} 已放入頁籤（mount）：放入頁籤的區塊不能再左右並排；請一併帶 mount:false`);
+      if (node.itemtype === 'embed' && String(node.height || '') === 'fill') fail(E.INVALID_INPUT, '高度填滿視窗（height: "fill"）的嵌入頁不能左右並排');
+      const v = layoutValue(layout);
+      setAreaProp(entry, 'layout', v);
+      out.layout = v;
+    }
+  }
+  if (entry.imported) entry.layoutTouched = true;
+  if (out.mount || out.layout) out.layout_note = (out.layout ? '同一列要有 2–3 個相鄰的區塊、span 合計 12，全部建好後由 form_validate 檢查（E_LAYOUT_*）。' : '') + LAYOUT_NOTE;
+  return out;
 }
 const AFTER_ZERO = '0＝放到最前面';
 function placeArea(d, entry, after) {
@@ -384,7 +449,7 @@ function countRepeats(list) {
 const PH_ONE = /^\{#?([A-Za-z][A-Za-z0-9_]*)\}$/;
 const PH_ANY = /\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/g;
 // 巨集裡「寫入目標」的位置（第一個參數）：`{C3}` 一律換成 `3`，不是 `A3`（scriptlint 對 `A3` 回 E_MACRO_TARGET_REF）
-const PH_TARGET = /\b(LLMQUERY|LLMvision|LLMATTACH|VOICETOTEXT|MACRO|SETVALUEBYID|SETDICTATIONBYID)\s*\(\s*\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/gi;
+const PH_TARGET = /\b(LLMQUERY|LLMvision|LLMATTACH|VOICETOTEXT|MACRO|TEXTPREVIEW|SETVALUEBYID|SETDICTATIONBYID)\s*\(\s*\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/gi;
 const REF_NUM = ['reference', 'action_id', 'fur_action_id'];   // 整個值就是一個 itemid
 const REF_TEXT = ['formula', 'hisquery', 'action_script'];     // 字串內可有多個占位符
 function resolveRefs(obj, map, where, objKeys) {
@@ -1054,6 +1119,7 @@ export const TOOLS = [
       return '新增區塊（加在表單最後；after_itemid 指定插在哪個區塊之後）。form＝文字區塊；formtable＝固定表格（rows 指定每列欄寬，例 ["3,3","2,2,2"]）；' +
       'tab1＝垂直頁籤、tab2＝水平頁籤（titles＝頁籤名稱）；table1＝欄向動態表格（titles＝欄標題，使用者按「+」新增列）、table2＝列向動態表格（titles＝列標題，按「+」新增欄）。' +
       '權限預設為所有人（doctor）可顯示、可編輯，並回傳文字；要隱藏或不回傳時，必須明確宣告 hidden 或 return_text:false。雙欄 form2 不支援。' +
+      '排版（選用）：mount 把文字區塊或固定表格放進頁籤的某一頁（頁籤要先建好，回傳的 pages 列出每一頁的 pageid）；layout 讓相鄰且 row 相同的區塊左右並排（12 等分，一列 2–3 個、span 合計 12；sticky 讓該欄捲動時固定）。兩者' + LAYOUT_NOTE + '。' +
       (enabled('embedArea') ? 'embed＝嵌入頁面（flag embedArea 已開啟）：' : '（embed 嵌入頁面需 feature flag embedArea，目前未開啟，不在 type 清單）') + '在表單內以 iframe 顯示院內頁面，url 只接受 https＋院內主機，' +
       'params 的值只能是 {chtno}、{deptNo}、{user}、{opdno} 或常數；inputs／outputs 是 { key: itemid }（outputs 寫回的欄位可以之後再建，form_validate 會檢查）。規則與站台編輯器相同（E_EMBED_*）。';
     },
@@ -1064,14 +1130,20 @@ export const TOOLS = [
       visible_title: bool('文字區塊（form）：在區塊第一行插入一行可見的標題文字（內容＝title）'),
       rows: { type: 'array', items: { type: 'string', enum: FORMTABLE_PATTERNS }, description: 'formtable：每列的欄寬（總和 6），預設 ["3,3"]' },
       titles: { type: 'array', items: { type: 'string' }, description: 'tab1/tab2：頁籤名稱；table1：欄標題；table2：列標題（不可含半形單引號）' },
+      page_ids: { type: 'array', items: { type: 'string' }, description: 'tab1/tab2（選填）：每一頁的穩定代號 pageid（與 titles 一一對應；英數、_、-），不給則自動編 p1、p2…。改頁籤名稱、增減頁籤時不變，mount.page 指的就是它' },
+      ...LAYOUT_PROPS,
       hidden: bool('刻意隱藏的區塊（authread 設為空）'), return_text: bool('false 表示不回傳 HIS（gettext:false）'),
       after_itemid: { type: 'number', description: `插在這個區塊之後（${AFTER_ZERO}）；不帶則加在最後` } } }; },
-    handler({ draft_id, type = 'form', title, visible_title, hidden, return_text, rows, titles, after_itemid, url, params, height, inputs, outputs }) {
+    handler({ draft_id, type = 'form', title, visible_title, hidden, return_text, rows, titles, page_ids, mount, layout, after_itemid, url, params, height, inputs, outputs }) {
       const embedArgs = { url, params, height, inputs, outputs };
+      // 沒用到的選填參數被填成 null／false／'' 時視同未提供
+      const place = { mount: mount && typeof mount === 'object' ? mount : undefined, layout: layout && typeof layout === 'object' ? layout : undefined };
+      const placed = (d, id) => applyPlacement(d, findArea(d, id), place);
       const givenEmbed = Object.keys(embedArgs).filter(k => embedArgs[k] !== undefined && embedArgs[k] !== null && embedArgs[k] !== '');
       if (type === 'embed') {
         if (!enabled('embedArea')) fail(E.FEATURE_DISABLED, 'feature flag embedArea 未開啟（feature-flags.json；3.11.0 起預設開，這裡被關掉了）：本工具不產生 embed 區塊，按鈕開頁面的 OPENPANEL 也一樣');
-        if (visible_title || rows || titles) fail(E.UNSUPPORTED, 'embed 區塊不接受 visible_title、rows、titles：標題用 title（顯示在 iframe 上方）');
+        if (visible_title || rows || titles || page_ids) fail(E.UNSUPPORTED, 'embed 區塊不接受 visible_title、rows、titles、page_ids：標題用 title（顯示在 iframe 上方）');
+        if (place.mount) fail(E.UNSUPPORTED, '只有文字區塊（form）與固定表格（formtable）可以放入頁籤；嵌入頁面不行');
         if (title !== undefined) checkText(title, 'title');
         const d = store.loadDraft(draft_id);
         const auth = { authread: hidden ? [] : [RUNTIME_ROLE], authwrite: [RUNTIME_ROLE], gettext: return_text !== false };
@@ -1081,10 +1153,11 @@ export const TOOLS = [
         if (now.errors.length) fail(E.INVALID_INPUT, `嵌入頁面設定有誤，這次什麼都沒有改：${now.errors.map(e => `${e.code} ${e.message}`).join('；')}`, { errors: now.errors });
         d.nextItemId++;
         placeArea(d, { structured: true, itemid, type, title: title || '', hidden: !!hidden, return_text: return_text !== false, ...auth, area }, after_itemid);
+        const pl = placed(d, itemid);
         store.saveDraft(d);
         const s = embedSummarize(area);
         return {
-          area_itemid: itemid, type, summary: embedSummaryText(s),
+          area_itemid: itemid, type, summary: embedSummaryText(s), ...pl,
           ...(now.deferred.length && { pending: now.deferred }),
           notes: ['嵌入頁面不進 HIS 文字輸出與紀錄 XML；只有寫回 outputs 欄位的值會存檔', '載入後 runtime 以 strucmed.context 送出病歷號、科別、使用者、門診序號與 inputs 欄位值：form_validate 會列 W_EMBED_DATAFLOW，交付時必須告知使用者',
             'HIS 端要 StrucForm 導向白名單放行該主機；harness（verify-runtime）不載入外部 iframe，只驗表單邏輯']
@@ -1102,27 +1175,32 @@ export const TOOLS = [
       if (type === 'form') {
         const itemid = nextId(d);
         const items = visible_title ? [{ datatype: 'text', datavalue: String(title).trim() }, { datatype: 'newline' }] : [];
+        if (page_ids !== undefined && page_ids !== null) fail(E.UNSUPPORTED, 'page_ids 只適用頁籤（tab1／tab2）');
         placeArea(d, { itemid, type, title: title || '', hidden: !!hidden, return_text: return_text !== false, ...auth, items, ...(visible_title && { visibleTitle: true }) }, after_itemid);
+        const pl = placed(d, itemid);
         store.saveDraft(d);
-        return { area_itemid: itemid };
+        return { area_itemid: itemid, ...pl };
       }
       // v1：表格與頁籤。先建構（驗證參數）再占用 itemid
       const itemid = d.nextItemId;
-      const area = buildStructuredArea(itemid, type, { rows, titles }, auth);
+      const area = buildStructuredArea(itemid, type, { rows, titles, page_ids }, auth);
       d.nextItemId++;
       placeArea(d, { structured: true, itemid, type, title: title || '', hidden: !!hidden, return_text: return_text !== false, ...auth, area }, after_itemid);
+      const pl = placed(d, itemid);
       store.saveDraft(d);
       const cells = type === 'formtable'
         ? area.item.map((r, i) => `第 ${i} 列：${r.item.length} 欄（${r.columns}）`)
         : area.item.map((c, i) => `${i}:${c.datatitle}`);
       const kind = cellKind(type);
       return {
-        area_itemid: itemid, type, cells,
+        area_itemid: itemid, type, cells, ...pl,
+        ...(kind === 'tab' && { pages: area.item.map((c, i) => ({ index: i, pageid: c.pageid, title: c.datatitle })) }),
         how_to_add: type === 'formtable' ? 'form_add_control 帶 cell: {row, col}' : 'form_add_control 帶 cell: {index}',
         notes: kind === 'table'
           ? ['動態表格：HIS 端開啟時沒有任何列，由使用者按「+」新增；每一列複製同一組欄位', '格子內的欄位不參與計算、不綁字典、不上傳 HIS；計算式與巨集請放在表格外']
           : kind === 'tab'
-            ? ['頁籤內的欄位可綁字典，依角色上傳 HIS（包含未切換的分頁；被進一步選項隱藏的欄位不上傳）；報告文字以「[頁籤名稱:]」分段']
+            ? ['頁籤內的欄位可綁字典，依角色上傳 HIS（包含未切換的分頁；被進一步選項隱藏的欄位不上傳）；報告文字以「[頁籤名稱:]」分段',
+              '頁內要放固定表格或另一個文字區塊時：之後建的 form／formtable 帶 mount: { tab: 這個區塊的 itemid, page: pageid 或頁籤名稱 }（' + LAYOUT_NOTE + '）']
             : ['固定表格的格子與文字區塊相同：可綁字典並上傳 HIS；報告文字每列一行、格子之間沒有分隔字元']
       };
     }
@@ -1190,7 +1268,7 @@ export const TOOLS = [
     description: '（離線，批次）一次建完整張表單：form_create（或沿用 draft_id）→ 逐區塊 form_add_area → 逐欄 form_add_control（說明文字＋控制項＋換行）→ ' +
       '第二輪回填 formula／action_script（與 embed 的 outputs）→ form_validate。**內部就是依序呼叫上面那些 tool**，行為、警告與錯誤碼（E_UNKNOWN_KEY、E_EMBED_*、W_DICT_PREFER_SYSTEM…）與逐筆呼叫完全相同，' +
       '只是省掉來回。itemid 仍依建立順序分配，所以參照用穩定 ID 寫：每個區塊與控制項可給 id（例 A1、C3），在 reference、action_id、fur_action_id、further、formula、hisquery、action_script 與 embed 的 inputs／outputs 內寫成 `{C3}`，' +
-      '本工具換成實際 itemid（回傳 mapping）；計算式與巨集腳本內 `{C3}` 換成 Calx 的 `A3`，`{#C3}` 換成純數字 `3`（附件容器的 id 是這一種）；巨集寫入目標（LLMQUERY／LLMvision／LLMATTACH／VOICETOTEXT／MACRO／SETVALUEBYID 的第一個參數）的 `{C3}` 自動換成純數字 `3`，因為 runtime 會先求值，`A3` 會得到欄位內容而不是 itemid。formula 與 action_script 一定在所有欄位建好後才寫入（與 agents/form-builder.md 的做法相同），所以可以放心引用之後才建的欄位。' +
+      '區塊的 mount.tab 也可以寫 `{T1}`（頁籤區塊要排在前面），本工具換成實際 itemid（回傳 mapping）；計算式與巨集腳本內 `{C3}` 換成 Calx 的 `A3`，`{#C3}` 換成純數字 `3`（附件容器的 id 是這一種）；巨集寫入目標（LLMQUERY／LLMvision／LLMATTACH／VOICETOTEXT／MACRO／TEXTPREVIEW／SETVALUEBYID 的第一個參數）的 `{C3}` 自動換成純數字 `3`，因為 runtime 會先求值，`A3` 會得到欄位內容而不是 itemid。formula 與 action_script 一定在所有欄位建好後才寫入（與 agents/form-builder.md 的做法相同），所以可以放心引用之後才建的欄位。' +
       '中途失敗時回 E_BUILD_FAILED，details 寫出失敗在哪一步、draft 已經建到哪裡（draft 保留，不要整張重來）：照 details.next 用單筆 tool 接著修。' +
       '建完之後的修補（審閱迴圈、使用者意見）仍用單筆 tool：form_update_control／form_add_control／form_move_control…',
     get inputSchema() {
@@ -1275,7 +1353,7 @@ export const TOOLS = [
         const { id, controls, ...areaArgs } = areas[ap.i];
         const where = `areas[${ap.i}]${id ? `（${id}）` : ''}`;
         return {
-          ...ap, where, args: resolveRefs(areaArgs, map, where, ['inputs', 'outputs']),
+          ...ap, where, args: resolveRefs(areaArgs, map, where, ['inputs', 'outputs', 'mount']),
           controls: ap.controls.map(cp => {
             const { id: cid, control: ctlIn, ...rest } = controls[cp.j];
             const w = `areas[${ap.i}].controls[${cp.j}]${cid ? `（${cid}）` : ''}`;
@@ -1313,7 +1391,8 @@ export const TOOLS = [
           const r = T('form_add_area').handler({ draft_id, ...args });
           if (Number(r.area_itemid) !== ap.itemid) fail(E.DUP_ITEMID, `itemid 與預測不符（預測 #${ap.itemid}、實際 #${r.area_itemid}），參照可能綁錯，已停止；請改用逐筆呼叫`);
           record('form_add_area', at, r);
-          built.areas.push({ ...(ap.id && { id: ap.id }), itemid: ap.itemid, type: ap.args.type || 'form', ...(r.pending && { pending: r.pending }) });
+          built.areas.push({ ...(ap.id && { id: ap.id }), itemid: ap.itemid, type: ap.args.type || 'form', ...(r.pending && { pending: r.pending }),
+            ...(r.pages && { pages: r.pages }), ...(r.mount && { mount: r.mount }), ...(r.layout && { layout: r.layout }) });
 
           for (const cp of ap.controls) {
             at = cp.where;
@@ -1421,16 +1500,20 @@ export const TOOLS = [
       'titles（頁籤 tab1／tab2 的頁籤名稱，動態表格 table1／table2 的欄或列標題：改名、增減、調換順序）。itemid 不變，不需要重建 draft。' +
       'titles 是改完後的完整清單：名稱與現有頁籤相同的保留原頁籤（含裡面的欄位），其餘依序沿用剩下的頁籤（改名），多出來的是新的空白頁籤，沒有用到的舊頁籤刪除；' +
       '要刪的頁籤裡還有控制項時拒絕並列出 itemid，請先 form_move_control 搬走或 form_remove_control。頁籤名稱就是 HIS 文字輸出的鍵（[頁籤名稱:]），回傳的 mapping 列出每個頁籤的來源；his_text_keys 的鍵被改名或刪掉時 W_HIS_TEXT_KEYS 寫明是哪個頁籤並給改好的清單。' +
+      '頁籤頁的 pageid 不會因改名、調換順序或增減頁籤而改變（新頁籤自動補一個新的），所以掛在頁籤頁裡的區塊（mount）不受影響；要刪的頁還掛著區塊時拒絕。' +
+      '排版：mount（文字區塊、固定表格放進頁籤的某一頁；false 取消）、layout（左右並排；false 取消），規則與 form_add_area 相同，原表單的區塊也可以設。' +
       '原表單（form_import）區塊的權限不在這裡改，請在編輯器調整。' +
       '嵌入頁面（embed，flag embedArea）：url、params、height、inputs、outputs 整項取代（params／inputs／outputs 給完整物件，{} 清空），title 同時改 iframe 上方的標題；規則與 form_add_area 相同。',
     inputSchema: { type: 'object', required: ['draft_id', 'itemid'], properties: {
-      ...EMBED_PROPS,
+      ...EMBED_PROPS, ...LAYOUT_PROPS,
       draft_id: str('draft id'), itemid: { type: 'number', description: '區塊 itemid' }, title: str('區塊標題'),
       visible_title: bool('文字區塊（form）的可見標題行：true 加上（內容＝title，放在第一行）、false 拿掉'), hidden: bool('刻意隱藏的區塊（authread 設為空）；false 恢復所有人可顯示'),
       titles: { type: 'array', items: { type: 'string' }, description: 'tab1/tab2：改完後的頁籤名稱（完整清單，即 HIS 文字鍵）；table1/table2：欄或列標題。不可含半形單引號、不可重複，1–20 個' } } },
-    handler({ draft_id, itemid, title, visible_title, hidden, titles, ...rest }) {
+    handler({ draft_id, itemid, title, visible_title, hidden, titles, mount, layout, ...rest }) {
       const embedArgs = Object.fromEntries(['url', 'params', 'height', 'inputs', 'outputs'].filter(k => rest[k] !== undefined).map(k => [k, rest[k]]));
-      if (title === undefined && visible_title === undefined && hidden === undefined && titles === undefined && !Object.keys(embedArgs).length) fail(E.INVALID_INPUT, 'title、visible_title、hidden、titles（embed 另有 url、params、height、inputs、outputs）至少要給一個');
+      const place = { mount, layout };
+      const placing = mount !== undefined || layout !== undefined;
+      if (title === undefined && visible_title === undefined && hidden === undefined && titles === undefined && !placing && !Object.keys(embedArgs).length) fail(E.INVALID_INPUT, 'title、visible_title、hidden、titles、mount、layout（embed 另有 url、params、height、inputs、outputs）至少要給一個');
       const d = store.loadDraft(draft_id);
       const a = findArea(d, itemid), type = areaNode(a).itemtype;
       if (Object.keys(embedArgs).length && type !== 'embed') fail(E.UNSUPPORTED, `${Object.keys(embedArgs).join('、')} 只適用嵌入頁面區塊（embed）；區塊 #${itemid} 是 ${type}`);
@@ -1449,12 +1532,13 @@ export const TOOLS = [
         if (title !== undefined) a.title = title;
         if (title !== undefined || Object.keys(embedArgs).length) a.embedTouched = true;
         if (hidden !== undefined) { a.hidden = !!hidden; a.authread = hidden ? [] : [RUNTIME_ROLE]; a.area.authread = a.authread; }
+        const pl = placing ? applyPlacement(d, a, place) : {};
         store.saveDraft(d);
-        return { area_itemid: Number(itemid), title: a.area.title || '', summary: embedSummaryText(embedSummarize(a.area)), ...(hidden !== undefined && { hidden: !!a.hidden }), ...(now.deferred.length && { pending: now.deferred }) };
+        return { area_itemid: Number(itemid), title: a.area.title || '', summary: embedSummaryText(embedSummarize(a.area)), ...pl, ...(hidden !== undefined && { hidden: !!a.hidden }), ...(now.deferred.length && { pending: now.deferred }) };
       }
       if (visible_title !== undefined && type !== 'form') fail(E.UNSUPPORTED, `visible_title 只適用文字區塊（form）；${type} 的標題請放在前一個文字區塊的最後一行，或第一格控制項的說明文字`);
       if (title !== undefined) checkText(title, 'title');
-      const retitled = titles !== undefined ? retitleCells(a, type, titles) : null;
+      const retitled = titles !== undefined ? retitleCells(a, type, titles, d) : null;
       const line = titleLine(a);            // 依改名前的標題找
       if (title !== undefined) a.title = title;
       const shown = String(a.title || '').trim();
@@ -1488,9 +1572,11 @@ export const TOOLS = [
             (rest.length ? `；另外在頁籤名稱與 label 文字中找不到：${rest.join('、')}` : ''));
         } else if (rest.length) retitled.warnings.push(`W_HIS_TEXT_KEYS：HIS 接收端要的文字鍵（form_update_meta 的 his_text_keys）在頁籤名稱與 label 文字中找不到：${rest.join('、')}；鍵改了的話請一併 form_update_meta(his_text_keys)`);
       }
+      const pl = placing ? applyPlacement(d, a, place) : {};
       store.saveDraft(d);
       const now = titleLine(a);
-      return { area_itemid: Number(itemid), title: a.title || '', visible_title: !!now, ...(now && now.at > 0 && { title_line: now.at }), hidden: a.imported ? undefined : !!a.hidden,
+      return { area_itemid: Number(itemid), title: a.title || '', visible_title: !!now, ...pl,
+        ...(placing && off(mount) && { mount: null }), ...(placing && off(layout) && { layout: null }), ...(now && now.at > 0 && { title_line: now.at }), hidden: a.imported ? undefined : !!a.hidden,
         ...(retitled && { titles: retitled.cells.map(c => c.datatitle), mapping: retitled.mapping, removed: retitled.removed, warnings: retitled.warnings }) };
     }
   },
@@ -1501,6 +1587,8 @@ export const TOOLS = [
     handler({ draft_id, itemid }) {
       const d = store.loadDraft(draft_id);
       const a = findArea(d, itemid);
+      const hosted = d.areas.filter(x => x !== a && areaMount(x) && String(areaMount(x).tab) === String(areaNode(a).itemid)).map(x => Number(areaNode(x).itemid));
+      if (hosted.length) fail(E.REF_BROKEN, `區塊 #${itemid} 裡還掛著區塊 #${hosted.join('、#')}（mount）：請先 form_update_area 把它們的 mount 設成 false 或改掛別的頁籤`, { mounted: hosted });
       // 嵌入頁面沒有子項：直接刪（寫回欄位本身保留）。flag 關閉時也可以刪，讓 E_FEATURE_DISABLED 的 draft 能修好
       if (areaNode(a).itemtype === 'embed') {
         d.areas.splice(d.areas.indexOf(a), 1);
@@ -1691,6 +1779,14 @@ export const TOOLS = [
       } else if (runtimeOk && (!drift || drift.stale) && site.profile()) {
         // 只有「站台連得到、比得出來」時才提醒；離線時比不了，提醒只是雜訊（本工具自己不連外）
         warnings.push('W_RUNTIME_UNCHECKED：還沒有（或超過 24 小時沒有）比對站台的 runtime 版本。開預覽前請先呼叫 runtime_status，確認本機跑的引擎與站台同版。');
+      }
+      // 區塊排版屬性與 TEXTPREVIEW 要 TempHtml.js ${LAYOUT_RUNTIME_VER} 以上才畫得出來：本機副本比較舊時預覽頁是「降級後」的樣子（依序排列），要明講
+      const usesLayout = d.areas.some(x => areaMount(x) || areaLayout(x)) || JSON.stringify(form).includes('TEXTPREVIEW');
+      if (runtimeOk && usesLayout) {
+        let jsVer = '';
+        try { jsVer = (/^\s*\/\/\s*version\s+(\d{8}[a-z]?)/m.exec(fs.readFileSync(path.join(web.path, 'js', 'TempHtml.js'), 'utf8').slice(0, 2000)) || [])[1] || ''; } catch { jsVer = ''; }
+        if (!jsVer || jsVer < LAYOUT_RUNTIME_VER) warnings.push(`W_PREVIEW_LAYOUT_RUNTIME：這張表單用了區塊排版屬性（mount／layout）或 TEXTPREVIEW，但本機 runtime 副本的 TempHtml.js 是 ${jsVer || '未知版本'}（需要 ${LAYOUT_RUNTIME_VER} 以上）：預覽頁看到的是降級後的版面（區塊依序排列、TEXTPREVIEW 無作用），不是新版 runtime 的樣子。` +
+          '站台部署新版後執行 runtime_fetch(refetch: true) 更新副本；部署前可把 STRUCMED_RUNTIME_WEB 指到已含新版的平台 web/ checkout。');
       }
       return {
         // 預覽網址帶 harness 啟動時產生的一次性 nonce（server.json 的 nonce）：伺服器重啟就換一個，舊連結失效

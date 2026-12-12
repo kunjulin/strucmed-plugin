@@ -38,7 +38,8 @@ test('areas: exact editor key order and shapes (GetData, scripts.js:3683-3810)',
   for (const a of f.slice(1, 5)) {
     assert.deepEqual(Object.keys(a), ['itemtype', 'authread', 'authwrite', 'gettext', 'item', 'itemid'], a.itemtype);
     assert.equal(typeof a.itemid, 'string');
-    for (const c of a.item) assert.deepEqual(Object.keys(c), ['itemtype', 'datatitle', 'item']);
+    // 頁籤頁多一個穩定代號 pageid（平台編輯器 20261212 起保存時也會補；GetAreaData 的順序：itemtype、datatitle、pageid、item）；動態表格沒有
+    for (const c of a.item) assert.deepEqual(Object.keys(c), /^tab[12]$/.test(a.itemtype) ? ['itemtype', 'datatitle', 'pageid', 'item'] : ['itemtype', 'datatitle', 'item']);
   }
   // 列、格、頁籤不占 itemid：五個區塊用掉 1–5
   assert.deepEqual(f.slice(0, 5).map(a => a.itemid), ['1', '2', '3', '4', '5']);

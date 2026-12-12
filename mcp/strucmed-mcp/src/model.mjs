@@ -219,6 +219,61 @@ export const checkTitle = t => {
   return s;
 };
 
+// ── 區塊排版屬性 mount、layout 與頁籤頁代號 pageid（平台 TempHtml.js／scripts.js 20261212，docs/gitbook/api-v2/templates/areas.md）──
+// 區塊陣列維持扁平，位置由區塊上的兩個選用屬性決定（編輯器 GetData 寫在區塊物件的最後）：
+//   mount:  { tab: '<頁籤區塊 itemid>', page: '<頁籤頁 pageid>' }   文字區塊、固定表格掛進 tab1／tab2 的某一頁
+//   layout: { row: '<列代號>', span: 1–12[, sticky: true] }          相鄰且 row 相同的區塊同列並排（一列最多 3 個、span 合計 12）
+// 頁籤頁（td）的 pageid 是穩定代號：改頁籤名稱、調換順序、增減頁籤都不變（編輯器保存時自動補 p1、p2…）。
+// 不認得的 runtime（IE11 temp.html、未同步的舊站 /go/）照範本順序往下排，欄位值、報告文字與存檔不受影響。
+export const LAYOUT_RUNTIME_VER = '20261212';
+export const MOUNT_TYPES = ['form', 'formtable'];
+export const TAB_TYPES = ['tab1', 'tab2'];
+export const LAYOUT_ROW_MAX = 3;
+export const PAGEID_RE = /^[0-9A-Za-z_-]{1,20}$/;
+// 補上缺的 pageid（p1、p2…，同一頁籤區塊內不重複）；已有的原樣保留。回傳有沒有補。key 順序同編輯器：itemtype、datatitle、pageid、item
+export function ensurePageIds(cells) {
+  const used = new Set(cells.map(c => c.pageid).filter(id => id !== undefined && id !== null && PAGEID_RE.test(String(id))).map(String));
+  let n = 1, changed = false;
+  cells.forEach((c, i) => {
+    if (c.pageid !== undefined && c.pageid !== null && PAGEID_RE.test(String(c.pageid))) return;
+    while (used.has('p' + n)) n++;
+    const { itemtype, datatitle, pageid, ...rest } = c;
+    cells[i] = { itemtype, datatitle, pageid: 'p' + n, ...rest };
+    used.add('p' + n);
+    changed = true;
+  });
+  return changed;
+}
+function checkPageIds(ids, count) {
+  if (!Array.isArray(ids) || ids.length !== count) fail(E.INVALID_INPUT, `page_ids 的個數必須與 titles 相同（${count} 個）`);
+  const out = ids.map(String);
+  const bad = out.filter(id => !PAGEID_RE.test(id));
+  if (bad.length) fail(E.INVALID_INPUT, `page_ids 只能用英數、_、-（1–20 字）：${bad.join('、')}`);
+  if (new Set(out).size !== out.length) fail(E.INVALID_INPUT, 'page_ids 不可重複');
+  return out;
+}
+// layout 參數 → 存檔格式 { row, span[, sticky:true] }（同編輯器 AreaLayoutPanelSave）
+export function layoutValue(l) {
+  if (!l || typeof l !== 'object' || Array.isArray(l)) fail(E.INVALID_INPUT, 'layout 必須是物件 { row, span, sticky? }');
+  const extra = Object.keys(l).filter(k => !['row', 'span', 'sticky'].includes(k));
+  if (extra.length) fail(E.UNKNOWN_KEY, `layout 不認識 ${extra.join('、')}；可用的鍵：row、span、sticky`);
+  const row = String(l.row === undefined || l.row === null ? '' : l.row).trim();
+  if (!PAGEID_RE.test(row)) fail(E.INVALID_INPUT, 'layout.row 是列代號（例 "r1"；英數、_、-，1–20 字）：相鄰且 row 相同的區塊排在同一列');
+  const span = Number(l.span);
+  if (!Number.isInteger(span) || span < 1 || span > 12) fail(E.INVALID_INPUT, 'layout.span 必須是 1–12 的整數（12 等分中的寬度；同一列合計 12）');
+  if (l.sticky !== undefined && l.sticky !== null && typeof l.sticky !== 'boolean') fail(E.INVALID_INPUT, 'layout.sticky 必須是 true／false');
+  return { row, span, ...(l.sticky === true && { sticky: true }) };
+}
+// draft 區塊項目上的排版屬性：本工具產生的文字區塊存在項目本身，表格／頁籤／原表單的區塊存在 area 節點
+const layoutHost = a => (a.imported || a.structured ? a.area : a);
+export const areaMount = a => layoutHost(a).mount;
+export const areaLayout = a => layoutHost(a).layout;
+export function setAreaProp(a, key, value) {
+  const h = layoutHost(a);
+  if (value === undefined || value === null || value === false) delete h[key];
+  else { delete h[key]; h[key] = value; }      // 重新加在最後：key 順序同編輯器（mount、layout 接在區塊物件的最後）
+}
+
 export function buildStructuredArea(itemid, type, spec, auth) {
   const { authread, authwrite, gettext } = auth;
   if (type === 'formtable') {
@@ -234,7 +289,10 @@ export function buildStructuredArea(itemid, type, spec, auth) {
   const titles = spec.titles || [];
   if (!titles.length) fail(E.INVALID_INPUT, `${type} 需要 titles（${cellKind(type) === 'tab' ? '頁籤名稱' : type === 'table1' ? '欄標題' : '列標題'}，至少一個）`);
   if (titles.length > 20) fail(E.INVALID_INPUT, `${type} 最多 20 個標題`);
-  return { itemtype: type, authread, authwrite, gettext, item: titles.map(t => ({ itemtype: 'td', datatitle: checkTitle(t), item: [] })), itemid: String(itemid) };
+  if (spec.page_ids !== undefined && spec.page_ids !== null && !TAB_TYPES.includes(type)) fail(E.UNSUPPORTED, 'page_ids 只適用頁籤（tab1／tab2）');
+  // 頁籤頁一律帶 pageid（編輯器 20261212 起保存時也會補）：之後改名、增減頁籤都不變，mount.page 指的就是它
+  const pageIds = TAB_TYPES.includes(type) ? (spec.page_ids !== undefined && spec.page_ids !== null ? checkPageIds(spec.page_ids, titles.length) : titles.map((t, i) => 'p' + (i + 1))) : null;
+  return { itemtype: type, authread, authwrite, gettext, item: titles.map((t, i) => ({ itemtype: 'td', datatitle: checkTitle(t), ...(pageIds && { pageid: pageIds[i] }), item: [] })), itemid: String(itemid) };
 }
 
 // ── 嵌入頁面（embed）區塊（flag embedArea）──────────────────────────────
@@ -266,7 +324,8 @@ export function areaObject(a) {
     itemtype: 'form',
     authread: a.authread, authwrite: a.authwrite, gettext: a.gettext,
     item: stripTrailingNewline(a.items),
-    itemid: String(a.itemid)
+    itemid: String(a.itemid),
+    ...(a.mount && { mount: a.mount }), ...(a.layout && { layout: a.layout })
   };
 }
 

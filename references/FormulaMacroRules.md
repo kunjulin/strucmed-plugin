@@ -44,19 +44,28 @@
 - `ROUND` 剛好落在 5 的邊界時以 runtime（Calx）的浮點結果為準，可能和手算差最後一位：BMI 160 cm／80 kg 數學上是 31.25，runtime 顯示 31.2 不是 31.3。`formula_check` 的試算例與需求裡的範例值都避開 .x5 邊界；臨床切點剛好落在邊界時在白話註明「以 runtime 顯示值為準」。
 - 巨集步驟與參數以**引號外**的最外層逗號切分：平台 `TempHtml.js` 20261124b（kunjulin/strucmed#264）起，引號（`"` 或 `'`，以同一種引號結束）內的半形逗號與括號不算分隔與深度，提示詞可以寫 `"1) 列出, 2) 摘要"`。HIS 端部署新版前，舊版 runtime 仍會切開（`W_MACRO_SPLIT_NEEDS_DEPLOY`），需要在舊版運作時改用全形標點或 `CHAR(44)`／`CHAR(40)`／`CHAR(41)`。
 - 字串裡要放同一種引號時改用另一種引號包住（`"patient's note"`、`'他說"好"'`），或用 `CHAR(34)`／`CHAR(39)`：Calx 不支援 `""` 跳脫（`E_FORMULA_SYNTAX`），runtime 切分也不認 `\"`（`E_MACRO_SPLIT`）。整段以引號包住的舊式步驟（`"LLMQUERY(6, 'x, y', A2)"`）裡，字串要用另一種引號。
-- 巨集的**寫入目標**（`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID` 的第一個參數）寫 itemid 數字：`LLMQUERY(10, …)`。runtime 會先以 Calx 求值，寫成 `A10` 得到的是欄位 #10 的**內容**，回覆寫不到 #10（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成 `3`。
-- 步驟指令大小寫固定：`LLMQUERY`、`LLMvision`、`LLMATTACH`、`ATTACHTRANSCRIBE`、`MACRO`、`VOICETOTEXT`，而且要放在步驟開頭；不要把 LLMQUERY 放進 IF。
+- 巨集的**寫入目標**（`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID`／`TEXTPREVIEW` 的第一個參數）寫 itemid 數字：`LLMQUERY(10, …)`。runtime 會先以 Calx 求值，寫成 `A10` 得到的是欄位 #10 的**內容**，回覆寫不到 #10（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成 `3`。
+- 步驟指令大小寫固定：`LLMQUERY`、`LLMvision`、`LLMATTACH`、`ATTACHTRANSCRIBE`、`MACRO`、`VOICETOTEXT`、`TEXTPREVIEW`，而且要放在步驟開頭；不要把 LLMQUERY 放進 IF。
 - 模型名稱要加引號並在清單內（`nemotron35`、`tnemotron35`、`tnemotron35-low`、`gemma3_12b`、`medgemma`…；選法見 `ModelWhitelist.md` §3）。拼錯時平台會靜默改用預設模型。qwen 系列是落日模型（2027-01-01 自 LlmGateway 下架，院方建議不採用）：新寫或改到的巨集 `E_LLM_MODEL_SUNSET`，原表單既有、沒動到的 `W_LLM_MODEL_SUNSET`，都附替代寫法（`ModelWhitelist.md` §5）。`nemotron35`、`gemma4_31b` 系列只經院內 LlmGateway（`W_LLM_MODEL_GATEWAY_ONLY`）：沒有 Gateway 的站台 `LLMQUERY` 不送出，見 `ModelWhitelist.md` §1。
 - `LLMQUERY` 的第 4 個參數 `temp`（選填）：`LLMQUERY(id, prompt, model, temp)`，0～1 的 temperature（回答的變化程度），有寫時蓋過模型代號的預設值。**預設不要寫**：平台 20261209 起 `nemotron35`、`gemma4_31b` 系列的預設值已經調低（不思考 0.1，思考 0.2、`-low` 0.1），一般表單用代號就夠；只有使用者明確要求更固定（寫 `0`～`0.1`）或更有變化時才寫。思考模式不要寫 `0`（極低溫比較容易重複輸出）。有寫就回 `W_LLM_TEMP_PLATFORM`：需要平台 `TempHtml.js` 20261209 以上、舊站 `/go/` 已同步，更舊的 runtime 遇到 4 個參數會把模型當成空的、默默改用預設模型；院外站台不看這個參數。超出 0～1、不是數字、空字串回 `W_LLM_TEMP_RANGE`；超過 4 個參數回 `E_MACRO_SYNTAX`。`LLMvision`、`LLMATTACH` 沒有這個參數（`LLMATTACH` 的第 4 個參數是容器 id）。temperature 低不保證逐字相同，要固定格式仍然靠提示詞（`PromptPatterns.md`）。
 - 計算式不能用巨集專用函數（HISQUERY、SETVALUEBYID、LLMQUERY…）。
 - **禁止產生**：OPENURL、SAVEDOC、SETIOTHEADER、S_USERID、S_DEPTNO。使用者需要時，請其匯入後在編輯器由人工加入並審查。`CUSTOMFUNC("sm_<name>")` 只在 flag `formScript` 開啟、且本 draft 有同名的 `lookup` 片段（`trigger: customfunc`）時放行（`ScriptAddonRules.md` §2）；其他一律 `E_FORBIDDEN_FUNCTION`／`E_CUSTOMFUNC_UNDEFINED`。
 - `OPENPANEL(url, title)`（按鈕開院內頁面：StrucForm 1.10.9 起開在右側子面板，更早的版本開浮動面板）只在 flag `embedArea` 開啟時放行，只能用在巨集；`url` 必須是字串字面值，且通過與 embed 區塊 `url` 相同的檢查（`E_EMBED_URL`、`E_EMBED_SCHEME`、`E_EMBED_HOST`、`E_EMBED_PII`）。flag 關閉時 `E_FORBIDDEN_FUNCTION`。食譜見 `MacroRecipes.md` R10。`formula_check`（kind `macro`）與 `form_validate` 用同一組規則。
 - 附件容器的函數（flag `attachBox`，關閉時 `E_FEATURE_DISABLED`）：巨集步驟 `LLMATTACH(回覆id, 提示詞, "模型", "容器id")` 與 `ATTACHTRANSCRIBE(容器id)`；`ATTACHTEXT(容器id, 篩選字, 字數上限)` 只能用在巨集步驟或 LLM 按鈕的 prompt（計算式用 `E_FORMULA_MACRO_ONLY`）；`ATTACHCOUNT(容器id)` 計算式與巨集都可用。容器 id 一律**直接寫 itemid 數字**（`2`、`"2,5"`），不是 `A2`——`LLMATTACH`／`ATTACHTRANSCRIBE` 的容器位置不經計算（`E_ATTACH_SOURCE`）。寫法與模型規則見 `MacroRecipes.md` R11。
+- 文字預覽 `TEXTPREVIEW(id)`／`TEXTPREVIEW(id, "auto")`（平台 `TempHtml.js` 20261212 起）：把目前的報告文字寫進段落輸入框 `id`；加 `"auto"` 時欄位一變動就自動更新，而且開啟表單時就生效、不必先按按鈕。
+  - 只能是巨集步驟、放在步驟開頭（計算式用 `E_MACRO_STEP_POSITION`）；參數只有一或兩個（`E_MACRO_SYNTAX`）。
+  - `id` 要**直接寫 itemid 數字**（runtime 在開表單時掃描巨集文字找目標，不經 Calx 求值）：寫 `A12` 是 `E_MACRO_TARGET_REF`，寫運算式或 0 是 `E_TEXTPREVIEW_TARGET`；`form_build` 的 `{PV}` 在這個位置自動換成數字。
+  - 目標必須是**段落輸入框 `textarea`**（`E_MACRO_TARGET_TYPE`；不存在 `E_REF_BROKEN`），而且不能在動態表格內。
+  - 第二個參數只能是字面值 `"auto"`（其他字串 `E_TEXTPREVIEW_MODE`；寫成欄位或運算式時 runtime 掃描不到，`W_TEXTPREVIEW_MODE`）。
+  - 目標欄位本身不進報告文字。它不該綁字典（`W_TEXTPREVIEW_DICT`），所在區塊建議 `return_text: false`（`W_TEXTPREVIEW_AREA`：同區塊的標題與按鈕說明會進報告）。不送任何資料到 LLM，不列入 AI 資料流。
+  - 編輯器「重新編號」會跟著改 `TEXTPREVIEW` 的目標 id（其他巨集的 id 不會），仍列入 `W_RENUMBER_MACRO` 的提醒範圍。配方見 `MacroRecipes.md` R13。
 
 **交付時必須告知**：
 - `W_AI_DATAFLOW`：哪些欄位會送到 LLM／語音服務（manifest「AI 資料流」）。模型白名單與上架審查待院方決議。
 - `W_EMBED_DATAFLOW`：embed 區塊與 OPENPANEL 會開哪個院內主機、帶出哪些參數、送出與寫回哪些欄位（manifest「嵌入頁面資料流」）。
 - `W_RENUMBER_MACRO`：匯入後**不要按「重新編號」**。
+- `W_LAYOUT_RUNTIME`：表單用了區塊排版屬性 `mount`／`layout`，需要平台 `TempHtml.js` 20261212 以上；IE11 的 `temp.html` 與尚未同步的舊站 `/go/` 會降級為依範本順序往下排（欄位值、報告文字、存檔不受影響）。
+- `W_TEXTPREVIEW_NEEDS_DEPLOY`：`TEXTPREVIEW` 要等平台 20261212 部署到 HIS 端後才有作用；舊 runtime 不認得這個步驟，預覽欄位會是空的，其他步驟不受影響。
 - `W_FORMULA_FN_NEEDS_DEPLOY`：TEXT、VALUE、MEDIAN 等函數要等平台 #25 部署後才可用。
 - `W_MACRO_SPLIT_NEEDS_DEPLOY`：巨集字串內的半形逗號或括號要等平台 #264（`TempHtml.js` 20261124b）部署到 HIS 端後才能正確切分。
 - `W_PATIENT_DATA_READ`：HIS 參照與 lookup 函數會在 HIS 端讀取病人資料。

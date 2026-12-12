@@ -76,7 +76,8 @@ export const BUILTIN_POLICY = {
 };
 // 巨集步驟指令（區分大小寫的前綴）
 // LLMATTACH(id, prompt[, model[, 容器id…]])：附件容器的影像與文件文字連同提示詞送給 LLM；ATTACHTRANSCRIBE(容器id…)：容器內的音檔轉逐字稿（flag attachBox；平台 web/js/TempHtml.js calcSetval）
-export const STEP = { LLMQUERY: 'ai', LLMvision: 'ai', LLMATTACH: 'ai', ATTACHTRANSCRIBE: 'ai', MACRO: 'write', VOICETOTEXT: 'ai' };
+// TEXTPREVIEW(id[, "auto"])：把目前的報告文字（GetText0）寫進段落輸入框 id，該輸入框本身不進報告文字；"auto"＝欄位變動時自動更新（平台 TempHtml.js 20261212）
+export const STEP = { LLMQUERY: 'ai', LLMvision: 'ai', LLMATTACH: 'ai', ATTACHTRANSCRIBE: 'ai', MACRO: 'write', VOICETOTEXT: 'ai', TEXTPREVIEW: 'write' };
 
 // runtime 載入計算式前，含下列字串（區分大小寫，連字串內也算）的 formula 會被整個換成錯誤訊息
 // （平台 web/js/TempHtml.js:4372-4383）

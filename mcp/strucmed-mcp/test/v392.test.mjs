@@ -39,7 +39,7 @@ test('F-03 form_update_area(titles)：頁籤改名，欄位留在原頁籤，ite
   const next = store.loadDraft(draft_id).nextItemId;
   const r = t.form_update_area({ draft_id, itemid: tab, titles: ['report', 'impression'] });
   assert.deepEqual(r.titles, ['report', 'impression']);
-  assert.deepEqual(r.mapping, [{ index: 0, title: 'report', from: 0, was: '報告' }, { index: 1, title: 'impression', from: 1, was: '結論' }]);
+  assert.deepEqual(r.mapping, [{ index: 0, title: 'report', pageid: 'p1', from: 0, was: '報告' }, { index: 1, title: 'impression', pageid: 'p2', from: 1, was: '結論' }]);
   assert.deepEqual(r.removed, []);
   const c = cells(draft_id, tab);
   assert.deepEqual(c.map(x => x.datatitle), ['report', 'impression']);
@@ -67,7 +67,7 @@ test('F-03 titles：同名保留原頁籤、可調換順序、新增空白頁籤
   assert.deepEqual(cells(draft_id, tab).map(x => x.datatitle), ['結論', '報告']);
   // 名稱沒對上的依序沿用剩下的頁籤：結論保留，報告改名為 comment
   r = t.form_update_area({ draft_id, itemid: tab, titles: ['comment', '結論'] });
-  assert.deepEqual(r.mapping, [{ index: 0, title: 'comment', from: 1, was: '報告' }, { index: 1, title: '結論', from: 0 }]);
+  assert.deepEqual(r.mapping, [{ index: 0, title: 'comment', pageid: 'p1', from: 1, was: '報告' }, { index: 1, title: '結論', pageid: 'p2', from: 0 }]);
   assert.equal(Number(cells(draft_id, tab)[0].item.find(n => n.itemid !== undefined).itemid), h);
 });
 

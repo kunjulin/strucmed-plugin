@@ -522,6 +522,33 @@ export function lintMacro(script, ctx = {}) {
       steps.push({ step: i + 1, kind });
       return;
     }
+    if (kind === 'TEXTPREVIEW') {
+      // 平台 TempHtml.js 20261212：TEXTPREVIEW(id[, "auto"])。開表單時 runtime 以正規式掃描範本（TextPreviewScan）找出目標與 "auto"，
+      // 所以 id 必須直接寫數字、"auto" 必須是字串字面值；編輯器「重新編號」也只認數字（TextPreviewRemapScript）
+      const open = step.indexOf('('), close = step.lastIndexOf(')');
+      if (open < 0 || close < open) { out.push(err('E_MACRO_SYNTAX', `${no} TEXTPREVIEW 缺少括號`)); return; }
+      if (step.slice(close + 1).trim()) out.push(err('E_MACRO_TRAILING', `${no} TEXTPREVIEW(...) 之後的「${step.slice(close + 1).trim().slice(0, 20)}」會被忽略`));
+      const params = splitParams(step.substring(open + 1, close), `${no} TEXTPREVIEW`);
+      if (!params) return;
+      if (!params.length || !params[0].trim() || params.length > 2) { out.push(err('E_MACRO_SYNTAX', `${no} TEXTPREVIEW 必須寫成 TEXTPREVIEW(id) 或 TEXTPREVIEW(id, "auto")`)); return; }
+      const lit = strLiteral(params[0]);
+      const idText = lit !== null && /^\s*\d+\s*$/.test(lit) ? lit : params[0];
+      if (/^\s*[Aa]\d+\s*$/.test(idText)) checkTarget(idText, ctx, out, 'TEXTPREVIEW');      // E_MACRO_TARGET_REF
+      else if (!isIntLiteral(idText)) out.push(err('E_TEXTPREVIEW_TARGET', `${no} TEXTPREVIEW 的目標「${idText.trim().slice(0, 30)}」必須直接寫段落輸入框的 itemid 數字：開表單時 runtime 以掃描範本找出預覽欄位，運算式找不到，預覽欄位會被當成一般欄位收進報告文字`));
+      else {
+        const target = checkTarget(idText, ctx, out, 'TEXTPREVIEW', { want: ['textarea'] });
+        if (target && target !== '0') targets.push(target);
+        else if (target === '0') out.push(err('E_TEXTPREVIEW_TARGET', `${no} TEXTPREVIEW 的目標不能是 0：必須是段落輸入框（textarea）的 itemid`));
+      }
+      if (params.length === 2) {
+        const mode = strLiteral(params[1]);
+        if (mode === null) out.push(warn('W_TEXTPREVIEW_MODE', `${no} TEXTPREVIEW 的第二個參數不是字串字面值：只有直接寫 "auto" 才會在開表單時就自動更新`));
+        else if (mode.toLowerCase() !== 'auto') out.push(err('E_TEXTPREVIEW_MODE', `${no} TEXTPREVIEW 的第二個參數只能是 "auto"（欄位變動時自動更新）或省略，「${mode.slice(0, 20)}」無效`));
+      }
+      if (!(ctx.policy && ctx.policy.runtime_area_layout)) out.push(warn('W_TEXTPREVIEW_NEEDS_DEPLOY', `${no} TEXTPREVIEW 需要平台 TempHtml.js 20261212 以上：舊版 runtime 把它當一般運算式，按鈕顯示 #NAME?、預覽欄位維持空白（不影響其他欄位與存檔）；HIS 端部署後可在 .strucmed/policy.json 設 "runtime_area_layout": true 關閉此警告`));
+      steps.push({ step: i + 1, kind });
+      return;
+    }
     if (kind === 'MACRO') {
       const norm = step.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
       if (norm !== step.trim() && /["'][^"']*(\n|\s{2,})[^"']*["']/.test(step)) out.push(warn('W_MACRO_WHITESPACE', `${no} MACRO 執行前會把換行與連續空白壓成一個空白（字串內也是）`));

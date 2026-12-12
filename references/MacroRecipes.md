@@ -153,6 +153,20 @@
 - 注意：目前**沒有**「一次 LLM 回覆拆進多個欄位」的做法（計算式沒有可靠的字串切分可用），每欄一步、依序等待，欄位多時整串要等比較久；要快就改成一個 `LLMQUERY` 輸出「欄位名: 值」多行到一個 textarea（`PromptPatterns.md` 樣板 B），由使用者核對後自行填入結構化欄位。
 - 另放一顆「依逐字稿重新擷取」按鈕（同樣步驟、不含 `VOICETOTEXT`），讓使用者改過逐字稿後不必重錄；兩顆按鈕的步驟相同，會有 `W_MACRO_DUPLICATE_STEPS`，修改時兩顆都要改。
 
+### R13 邊填邊看 HIS 文字（TEXTPREVIEW，平台 20261212 起）
+- 觸發：開啟表單就生效（`"auto"`），欄位一變動自動更新；按鈕「更新預覽」留給使用者手動重整。
+- 控制項：`C_pv` textarea（**不綁字典**）、`C_btn` action（`action_id` 留空）。兩個都放在一個 `return_text: false` 的文字區塊，通常是並排的右欄（`layout: { row: "r1", span: 4, sticky: true }`，版型見 `LayoutPatterns.md` §4 G）。
+- 腳本：
+  ```
+  TEXTPREVIEW(<C_pv>, "auto")
+  ```
+- 參數：`TEXTPREVIEW(段落輸入框 id[, "auto"])`。id 直接寫 itemid 數字（`form_build` 寫 `{C_pv}`）；不加 `"auto"` 就只在按按鈕時更新。
+- 注意：
+  - 預覽欄位不進報告文字；不要綁字典（`W_TEXTPREVIEW_DICT`），區塊不回傳文字（`W_TEXTPREVIEW_AREA`）。
+  - 一張表單一個預覽就夠；不要把它當成 LLM 的輸入來源（要送報告文字給 LLM 時，直接引用各欄位）。
+  - 可以和其他步驟寫在同一顆按鈕（`MACRO(…), TEXTPREVIEW(<C_pv>, "auto")`），但 `"auto"` 的自動更新與按鈕其他步驟無關。
+  - 需要平台 `TempHtml.js` 20261212 以上（`W_TEXTPREVIEW_NEEDS_DEPLOY`）；舊 runtime 預覽欄位是空的。離線預覽頁要本機 runtime 副本也是新版才看得到（`RuntimeVerification.md` §1）。
+
 ## 4. 建置與驗證
 
 - 每一步先 `formula_check`（`kind: macro`，帶 `draft_id` 檢查參照與目標型別）；LLM 控制項用 `kind: prompt`。

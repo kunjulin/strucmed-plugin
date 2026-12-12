@@ -3,7 +3,7 @@
 // actionID / furActionID / 計算式與巨集中的 A<n>。
 // 嚴重度：本工具新增或修改的部分 → error；既有表單原封保留的部分 → warning（標示「原表單既有」）。
 // v0.2：計算式、巨集、HIS 參照的檢查（scriptlint）也依同一套分級；修改類別為 formula。
-import { RUNTIME_ROLE, DATATYPES_ALL, ATTACH_KINDS, cellKind, isNoPatient, iotOptionFields, NOPATIENT_CODE, NOPATIENT_SUBJECT, appListOf, APPLIST_RULE_TEXT, TEMPLATE_ID_RE } from './model.mjs';
+import { MOUNT_TYPES, TAB_TYPES, LAYOUT_ROW_MAX, LAYOUT_RUNTIME_VER, areaMount, areaLayout, RUNTIME_ROLE, DATATYPES_ALL, ATTACH_KINDS, cellKind, isNoPatient, iotOptionFields, NOPATIENT_CODE, NOPATIENT_SUBJECT, appListOf, APPLIST_RULE_TEXT, TEMPLATE_ID_RE } from './model.mjs';
 import { walk, isControl, isArea, referencesOf, areaNode } from './formtree.mjs';
 import { lintFormula, lintMacro, lintHisQuery, lintPrompt, platformSplit } from './scriptlint.mjs';
 import * as dc from './dictcomment.mjs';
@@ -21,6 +21,54 @@ export function embedFindings(draft) {
 }
 // form_add_area／form_update_area 當下就拒絕的 embed 錯誤；E_EMBED_INPUT／E_EMBED_OUTPUT_MISSING 可延後（欄位常在區塊之後才建）
 export const EMBED_DEFERRABLE = new Set(['E_EMBED_INPUT', 'E_EMBED_OUTPUT_MISSING']);
+
+// ── 區塊排版屬性 mount、layout（平台 web/js/scripts.js 的 AreaLayoutErrors，編輯器保存前同一組檢查；另加「排在頁籤之後」）──
+// 回 { findings: [{ code, message, itemid, fresh }], mounted, rows, used }；fresh：本工具新增或改過排版的區塊（error），原表單原封保留的（warning）
+export function layoutFindings(draft) {
+  const out = [];
+  const nodes = draft.areas.map(a => ({ a, n: areaNode(a), fresh: !a.imported || !!a.layoutTouched }));
+  const byId = new Map(nodes.map((x, i) => [String(x.n.itemid), { ...x, i }]));
+  const rows = new Map();
+  let lastRow = null;
+  nodes.forEach(({ a, n, fresh }, i) => {
+    const name = `區塊 #${n.itemid}`;
+    const push = (code, message, f = fresh) => out.push({ code, message: `${name}：${message}`, itemid: Number(n.itemid), fresh: f });
+    const mount = areaMount(a), layout = areaLayout(a);
+    if (mount) {
+      const host = byId.get(String(mount.tab));
+      if (!MOUNT_TYPES.includes(n.itemtype)) push('E_MOUNT_TYPE', `只有文字區塊（form）、固定表格（formtable）可以放入頁籤（這個區塊是 ${n.itemtype}）`);
+      if (!host || !TAB_TYPES.includes(host.n.itemtype)) push('E_MOUNT_TARGET', `要放入的頁籤區塊 #${mount.tab} ${host ? `是 ${host.n.itemtype}，不是頁籤（tab1／tab2）` : '不存在'}；runtime 找不到時區塊留在原位`);
+      else {
+        const pages = host.n.item || [];
+        if (!pages.some(p => p.pageid !== undefined && String(p.pageid) === String(mount.page))) push('E_MOUNT_PAGE', `頁籤 #${mount.tab} 沒有這一頁（${mount.page === undefined || mount.page === null || mount.page === '' ? '沒有指定 page' : mount.page}）；可用的頁：${pages.map(p => `${p.pageid === undefined ? '（無 pageid）' : p.pageid}（${p.datatitle || ''}）`).join('、')}。請 form_update_area 重新指定 mount`, fresh || !!host.a.layoutTouched);
+        if (host.i > i) push('E_MOUNT_ORDER', `放入頁籤的區塊必須排在頁籤區塊 #${mount.tab} 之後（目前排在它前面）`);
+        if (areaMount(host.a)) push('E_MOUNT_TARGET', `頁籤區塊 #${mount.tab} 本身也放進了別的頁籤：不支援巢狀`);
+      }
+      if (layout) push('E_MOUNT_LAYOUT', '放入頁籤的區塊不能再設定左右並排（layout）');
+      return;                                         // 掛載的區塊不算在相鄰關係裡
+    }
+    const rowid = layout && layout.row !== undefined && layout.row !== null && String(layout.row) !== '' ? String(layout.row) : null;
+    if (rowid !== null) {
+      const r = rows.get(rowid) || rows.set(rowid, { count: 0, span: 0, fresh: false, ids: [] }).get(rowid);
+      if (r.count && lastRow !== rowid) push('E_LAYOUT_ADJACENT', `同一列（${rowid}）的區塊必須相鄰（中間不能隔著其他區塊；放入頁籤的區塊不算）`);
+      r.count++; r.fresh = r.fresh || fresh; r.ids.push(n.itemid);
+      const span = parseInt(layout.span, 10);
+      if (!(span >= 1 && span <= 12)) push('E_LAYOUT_SPAN', `寬度（layout.span）必須是 1～12（目前 ${layout.span}）`);
+      r.span += span || 0;
+      if (n.itemtype === 'embed' && String(n.height || '') === 'fill') push('E_LAYOUT_EMBED_FILL', '高度填滿視窗的嵌入頁不能左右並排');
+    }
+    lastRow = rowid;
+  });
+  for (const [k, r] of rows) {
+    const who = `列 ${k}（區塊 ${r.ids.map(i => '#' + i).join('、')}）`;
+    const push = (code, message) => out.push({ code, message: `${who}：${message}`, itemid: Number(r.ids[0]), fresh: r.fresh });
+    if (r.count < 2) push('E_LAYOUT_ROW_SINGLE', '只有一個區塊：請取消並排（form_update_area layout:false），或讓相鄰的區塊用同一個 row');
+    else if (r.count > LAYOUT_ROW_MAX) push('E_LAYOUT_ROW_MAX', `一列最多 ${LAYOUT_ROW_MAX} 個區塊（目前 ${r.count} 個）`);
+    else if (r.span !== 12) push('E_LAYOUT_ROW_SUM', `寬度合計必須是 12（目前 ${r.span}）`);
+  }
+  const used = nodes.filter(x => areaMount(x.a) || areaLayout(x.a));
+  return { findings: out, mounted: used.filter(x => areaMount(x.a)).map(x => Number(x.n.itemid)), rows: [...rows.keys()], used: used.length };
+}
 
 // 由 scriptlint 以更精確的訊息回報的參照種類
 const SCRIPT_REF_KINDS = new Set(['formula', 'actionScript', 'target', 'actionID']);
@@ -230,7 +278,10 @@ export function validateDraft(draft, dictIndex, policy = {}) {
       // 表格／頁籤：每一格都要有控制項，否則 HIS 端會出現空白格或空白頁籤
       const cells = a.area.itemtype === 'formtable' ? a.area.item.flatMap((r, ri) => r.item.map((c, ci) => [`第 ${ri} 列第 ${ci} 欄`, c.item]))
         : a.area.item.map((c, i) => [`「${c.datatitle || i}」`, c.item]);
-      const empty = cells.filter(([, items]) => !items.some(i => i.itemid !== undefined)).map(([w]) => w);
+      // 頁籤頁裡只放掛進來的區塊（mount）不算空白
+      const hostedPages = new Set(draft.areas.filter(x => areaMount(x) && String(areaMount(x).tab) === String(a.area.itemid)).map(x => String(areaMount(x).page)));
+      const isHosting = i => TAB_TYPES.includes(a.area.itemtype) && a.area.item[i] && a.area.item[i].pageid !== undefined && hostedPages.has(String(a.area.item[i].pageid));
+      const empty = cells.filter(([, items], i) => !items.some(x => x.itemid !== undefined) && !isHosting(i)).map(([w]) => w);
       if (empty.length) warn('W_EMPTY_AREA', `${where}（${a.area.itemtype}）有空白格子：${empty.join('、')}`, a.itemid);
       // 固定表格的報告文字把同一列各格直接相接（例：「 - 身高：170體重：65」）：
       // 前一格以控制項結尾、下一格說明文字又不是空白或標點開頭時，兩個值會黏在一起（references/LayoutPatterns.md §3）
@@ -271,6 +322,12 @@ export function validateDraft(draft, dictIndex, policy = {}) {
     addId(n.itemid, freshFor(n, area));
     controls.push({ node: n, area, touched: !area.imported || touched.has(String(n.itemid)) });
   });
+
+  // ── 區塊排版屬性 mount、layout（平台 ${LAYOUT_RUNTIME_VER}）──
+  const lay = layoutFindings(draft);
+  for (const f of lay.findings) report(f.fresh, f.code, f.message, f.itemid);
+  if (lay.used) warn('W_LAYOUT_RUNTIME', `表單用了區塊排版屬性（${[lay.mounted.length && `放入頁籤 mount：區塊 ${lay.mounted.map(i => '#' + i).join('、')}`, lay.rows.length && `左右並排 layout：列 ${lay.rows.join('、')}`].filter(Boolean).join('；')}）：需要平台 TempHtml.js ${LAYOUT_RUNTIME_VER} 以上（2.0 runtime 的 TempHtml.html、temp2.html）。` +
+    'IE11 的 temp.html 與尚未同步的舊站 /go/ 不認得，會降級為依範本順序由上往下排列（放入頁籤的區塊排在頁籤下方、並排的區塊上下排列），欄位值、報告文字與存檔不受影響；上架前請確認站台的 runtime 版本（交付時必須告知使用者）');
 
   for (const [id, list] of ids) if (list.length > 1) report(list.some(Boolean), 'E_DUP_ITEMID', `itemid ${id} 重複 ${list.length} 次（編輯器不檢查）`, id);
 
@@ -417,7 +474,19 @@ export function validateDraft(draft, dictIndex, policy = {}) {
     const fresh = cyc.some(id => { const x = controls.find(k => String(k.node.itemid) === id); return x && freshFor(x.node, x.area, 'formula'); });
     report(fresh, 'E_FORMULA_CYCLE', `計算式循環參照：${cyc.map(id => 'A' + id).join(' → ')}`, cyc[0]);
   }
-  if (macroIds) warn('W_RENUMBER_MACRO', '表單有巨集或 LLM 按鈕：編輯器「重新編號」不會更新巨集內容中的 A<n>、目標 id 與附件容器 id（計算式裡的 ATTACHCOUNT 也是），匯入後請勿按「重新編號」');
+  // 文字預覽 TEXTPREVIEW 的目標（段落輸入框）：內容是整張表單的報告文字，不該綁字典存進倉儲；所在區塊建議不回傳文字
+  const previewTargets = new Map();
+  for (const { node: c } of controls) {
+    if (c.datatype !== 'action' || !/TEXTPREVIEW/.test(String(c.actionScript || ''))) continue;
+    for (const mm of String(c.actionScript).matchAll(/TEXTPREVIEW\s*\(\s*["']?(\d+)/g)) previewTargets.set(mm[1], c.itemid);
+  }
+  for (const [tid, from] of previewTargets) {
+    const t = controls.find(x => String(x.node.itemid) === tid);
+    if (!t || t.node.datatype !== 'textarea') continue;
+    if (t.node.dicid || t.node.dictionary || (t.node.dicrole && t.node.dicrole !== 'nohis')) warn('W_TEXTPREVIEW_DICT', `#${tid}：文字預覽欄位（#${from} 的 TEXTPREVIEW 目標）綁了字典${t.node.dictionary ? `「${t.node.dictionary}」` : ''}：整份報告文字會再存一份進倉儲；預覽欄位請不要綁字典（角色 nohis）`, tid);
+    if (areaNode(t.area).gettext !== false) warn('W_TEXTPREVIEW_AREA', `#${tid}：文字預覽欄位所在的區塊 #${areaNode(t.area).itemid} 會回傳文字：預覽欄位本身不進報告文字，但同區塊的標題、按鈕說明會；建議把預覽欄位放在 return_text:false 的獨立區塊`, tid);
+  }
+  if (macroIds) warn('W_RENUMBER_MACRO', '表單有巨集或 LLM 按鈕：編輯器「重新編號」不會更新巨集內容中的 A<n>、目標 id 與附件容器 id（計算式裡的 ATTACHCOUNT 也是；只有 TEXTPREVIEW 的目標 id 與區塊的 mount.tab 在平台編輯器 20261212 起會跟著改），匯入後請勿按「重新編號」');
   if (ai.length) {
     warn('W_AI_DATAFLOW', `有 ${ai.length} 個 AI 步驟會把表單內容送到院內 LLM／語音服務；在院外站台（cgmh.ddns.net、struNote）開啟時改送站台允許的院外 LLM 服務（目前 OpenAI）與院外語音服務（OpenAI、Groq），使用者自備 API 金鑰、第一次使用會出現注意事項，巨集指定的院內模型代號會被忽略（清單見 manifest「AI 資料流」；交付時必須告知使用者）`);
     if (!Array.isArray(policy.gateway_models) && policy.site_external) warnings.push({ code: 'W_LLM_WHITELIST_STALE', expected: true, message: '院外預期：院外站台沒有 LlmGateway，模型名稱只以內建靜態表檢查；院外站台的 AI 巨集改用使用者在設定畫面選的院外模型（巨集指定的院內模型代號會被忽略），院內模型的行為請回院內以 llmgateway_models 更新後實測' });

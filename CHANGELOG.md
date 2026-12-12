@@ -14,6 +14,40 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.24.0（MCP 2.26.0）— 2026-12-12：區塊放進頁籤、左右並排、文字預覽（mount／layout／TEXTPREVIEW）
+
+2026-12-13 發佈（strucmed-plugin `v3.24.0`）。對應的平台功能（`TempHtml.js` 20261212）已合併，並已部署到院內站台。
+
+依據：復健科 PAC 治療師評估表單需要「上方基本資料＋左欄頁籤（量表是頁籤頁裡的固定表格）＋右欄 HIS 文字預覽」的版面。平台新增頁籤頁的穩定代號 `pageid`、區塊排版屬性 `mount`／`layout` 與巨集 `TEXTPREVIEW`，plugin 這一版讓 `form_build` 能建出同樣的表單。
+
+**MCP**
+- `form_add_area`／`form_build`：
+  - tab1／tab2 每一頁輸出穩定的 `pageid`（預設 `p1`、`p2`…；新參數 `page_ids` 可自訂），回傳 `pages`（index、title、pageid）。
+  - 新參數 `mount: { tab, page }`：把文字區塊或固定表格放進頁籤的某一頁；`tab` 可寫 itemid 或 `form_build` 的穩定 ID（`"{TAB}"`），`page` 可寫 pageid 或頁籤名稱（省略＝第一頁），存進範本的一律是 pageid。
+  - 新參數 `layout: { row, span, sticky }`：相鄰且 `row` 相同的區塊左右並排（12 等分）。
+- `form_update_area`：可設定、修改、取消（`false`）`mount`／`layout`；`titles` 改名、增減頁籤時既有 pageid 不變，`mapping` 多回 `pageid`；要刪的頁還有區塊掛著時拒絕。`form_remove_area` 在頁籤還有區塊掛著時拒絕。
+- `toFormJson`：`mount`／`layout` 接在區塊物件最後、`pageid` 接在 `datatitle` 之後，與編輯器 `GetData` 的輸出相同；匯入的 draft 原值保留。
+- `form_validate`：比照編輯器 `AreaLayoutErrors`，`E_MOUNT_TYPE`、`E_MOUNT_TARGET`、`E_MOUNT_PAGE`、`E_MOUNT_ORDER`、`E_MOUNT_LAYOUT`、`E_LAYOUT_ADJACENT`、`E_LAYOUT_SPAN`、`E_LAYOUT_EMBED_FILL`、`E_LAYOUT_ROW_SINGLE`、`E_LAYOUT_ROW_MAX`、`E_LAYOUT_ROW_SUM`（原表單既有、這次沒動到的只列 warning）；用到時加 `W_LAYOUT_RUNTIME`（需要平台 `TempHtml.js` 20261212 以上，IE11 與舊站 `/go/` 降級為依序排列）。只放被掛載區塊的頁籤頁不再報 `W_EMPTY_AREA`。
+- `formula_check`／巨集白名單：認得 `TEXTPREVIEW(id[, "auto"])`。只能是巨集步驟；目標直接寫 itemid 數字（`form_build` 的 `{C3}` 在這個位置換成數字）、必須是 textarea；`E_TEXTPREVIEW_TARGET`、`E_TEXTPREVIEW_MODE`、`W_TEXTPREVIEW_MODE`、`W_TEXTPREVIEW_NEEDS_DEPLOY`。`form_validate` 另有 `W_TEXTPREVIEW_DICT`、`W_TEXTPREVIEW_AREA`；目標算進參照（刪除會被擋）與 `W_RENUMBER_MACRO` 的範圍。
+- `form_preview`：tree／markdown 標出頁籤頁的 pageid、每一頁放入了哪些區塊、區塊的「放入頁籤」「並排 列」；html 在本機 runtime 副本的 `TempHtml.js` 比 20261212 舊時回 `W_PREVIEW_LAYOUT_RUNTIME`。
+- 測試：新增 `test/area-layout.test.mjs`（12 項），其中驗收項以 `form_build` 建出復健科 PAC 表單、`form_validate` 無錯誤，並在旁邊有平台 checkout 時與 `tests/web-js/fixtures/pac-rehab-form.mjs` 比對區塊骨架；`v1tables`、`v392` 的期望值跟著 pageid 更新。
+
+**Skill 與文件**
+- `TablesTabsRules.md`：新增〈把區塊放進頁籤、左右並排〉。
+- `LayoutPatterns.md`：新增版型 G「上方基本資料＋左欄頁籤內固定表格＋右欄文字預覽」（復健科 PAC）、檢查項 L11、計畫的寫法。
+- `FormulaMacroRules.md`、`MacroRecipes.md`（R13）：`TEXTPREVIEW` 的語法、陷阱與交付告知。
+- `RuntimeVerification.md`：預覽頁沿用平台 `web/` 副本，新版部署後以 `runtime_fetch(refetch: true)` 更新；部署前可用 `STRUCMED_RUNTIME_WEB` 指到平台 checkout。
+
+**行為改變**
+- 新建的 tab1／tab2 頁籤頁一律帶 `pageid`（以前沒有這個鍵）。舊 runtime 與舊編輯器會忽略它；匯入的既有頁籤不會被補上，除非有區塊掛到它。
+
+**已知限制**
+- 還沒套用平台 20261212 的站台（舊站 `/go/`、院外站台是否已同步，發佈時未確認）與 IE11：這種表單看到的是依序排列的版面、文字預覽是空的，表單資料不受影響。
+- 動態表格、圖片不能放進頁籤（平台列為第二階段）。
+- StrucForm 內建瀏覽器的並排與 `sticky`、`TEXTPREVIEW` 的 `"auto"` 平台尚未在 HIS 內實測。
+
+---
+
 ## 3.23.0（MCP 2.25.0）— 2026-12-09：母表單＋子表單（段落綁定子表單）
 
 2026-12-09 發佈（strucmed-plugin `v3.23.0`，一併帶出 3.22.0）。

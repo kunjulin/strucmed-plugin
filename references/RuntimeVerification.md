@@ -9,6 +9,7 @@
 0. **先 `runtime_status`**（唯讀）：確認副本能用、而且與站台同版。它回 `source`（`env`／`cache`／`search`／`fetched`）、`version_stamp`、抓來的快取是否通過雜湊驗證，以及站台目前的版本戳記。
    - 站台比較新 → `W_RUNTIME_STALE`。告知使用者，問要不要 `runtime_fetch(refetch: true)`；**不自動覆蓋**，使用者自己管理的副本（`source: "env"`）一律不動。
    - 沒有副本 → `runtime_fetch`（flag `runtimeFetch`，兩段式：第一次只回 plan，使用者同意才連外）。抓到 `<HOME>/.strucmed/runtime`，附 manifest（來源、時間、版本戳記、每檔 SHA-256）。
+   - **draft 用了 `mount`／`layout`／`TEXTPREVIEW`、副本的 `js/TempHtml.js` 比 20261212 舊** → `form_preview(html)` 回 `W_PREVIEW_LAYOUT_RUNTIME`：預覽頁照樣能開，但看到的是降級後的版面（區塊依序排列、文字預覽是空的），不能拿來確認並排與掛載。預覽頁用的就是平台 `web/` 的副本，沒有另外一份要維護：站台部署新版後 `runtime_fetch(refetch: true)` 更新（檔案清單不變）；部署前可把 `STRUCMED_RUNTIME_WEB` 指到已含新版的平台 `web/` checkout。更新前先以 `form_preview`（tree）的「放入頁籤」「並排 列」標記與 `form_validate` 確認結構。
    - 抓來的快取被改過 → `E_RUNTIME_HASH`，`form_preview` 與 `scripts/preview.mjs` 都會拒絕開，必須重抓。
 1. `form_preview`（`format: "html"`）產生預覽資料，同時寫 `<workspace>/.strucmed/preview/<draft_id>.meta.json`（回傳 `meta_file`、`review_dir`）。選填 `applied_seq`（已套用到第幾次意見）、`formulas_from_review: true`（自動讀 review.md 的「## 試算」，不必逐字謄寫）。需要平台前端 `web/` 的本機副本（尋找順序見 `mcp/strucmed-mcp/src/runtime-web.mjs`：環境變數 → 本機快取 → 目錄搜尋 → 站台抓來的快取）；`runtime_available: false` 時看 §5。回傳的 `runtime_version`、`runtime_source` 就是預覽頁橫幅顯示的那一版。
 2. 執行一次 `node "${CLAUDE_PLUGIN_ROOT}/scripts/preview.mjs" <draft_id> --workspace <workspace>`：它會**先檢查**伺服器，**沒開就在背景啟動**，已開就沿用，舊版占用時自動改下一個埠，最後印出 `url` 與可點的 `link`。

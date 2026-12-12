@@ -13,7 +13,8 @@ const CHILD_KEYS = ['item', 'itemtemp'];
 //   generated：{ itemid, type:'form', authread, authwrite, gettext, items:[…] }（本工具產生）
 export function areaNode(a) {
   if (a.imported || a.structured) return a.area;
-  return { itemtype: 'form', itemid: String(a.itemid), authread: a.authread, authwrite: a.authwrite, gettext: a.gettext, item: a.items };
+  return { itemtype: 'form', itemid: String(a.itemid), authread: a.authread, authwrite: a.authwrite, gettext: a.gettext, item: a.items,
+    ...(a.mount && { mount: a.mount }), ...(a.layout && { layout: a.layout }) };
 }
 
 // 走訪所有節點；visit(node, parentArray, index, areaRef, depth)

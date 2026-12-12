@@ -1,5 +1,5 @@
 // form_preview（tree / markdown；html 預覽排在 v0.2）
-import { styleOf } from './model.mjs';
+import { styleOf, areaMount, areaLayout } from './model.mjs';
 import { summarize } from './embed.mjs';
 // v1：可呈現既有表單的巢狀結構（表格格、圖示、群組子項）與計算式、巨集
 const LABEL = {
@@ -54,7 +54,7 @@ function streamLines(items, touched) {
 }
 
 // 非文字區塊：逐格（td / row / icon）列出內容
-function nestedLines(area, touched) {
+function nestedLines(area, touched, mounted = new Map()) {
   const out = [];
   // 標示格子位置（index／row,col），對應 form_add_control 的 cell 參數
   const cellName = { tab1: '頁籤', tab2: '頁籤', table1: '欄', table2: '列' }[area.itemtype];
@@ -64,11 +64,14 @@ function nestedLines(area, touched) {
       const tag = child.itemtype === 'row' ? `[row ${i}] 列 ${child.columns || ''}`
         : child.itemtype === 'icon' ? `標示(${child.iconshape || ''})`
           : parentType === 'row' ? `[col ${i}]`
-            : cellName ? `[index ${i}] ${cellName}「${child.datatitle || ''}」`
+            : cellName ? `[index ${i}] ${cellName}「${child.datatitle || ''}」${child.pageid !== undefined ? `(pageid ${child.pageid})` : ''}`
               : child.datatitle ? `欄「${child.datatitle}」` : (child.itemtype || '格');
       const lines = streamLines(child.item, touched);
       if (lines.length) out.push(`${label}${tag}：${lines.join(' ／ ')}`);
       else if (cellName || parentType === 'row') out.push(`${label}${tag}：（空白）`);
+      // 掛在這一頁的區塊（mount）：畫面上接在這一頁原有內容之後，報告文字也接在這一頁底下
+      const here = child.pageid !== undefined && !label ? mounted.get(String(child.pageid)) : null;
+      if (here && here.length) out.push(`   ↳ 這一頁另放入：${here.join('、')}（內容見各該區塊）`);
       if (child.item && child.item.some(x => x && !x.datatype)) rec(child, `${label}${tag} › `, child.itemtype);
     });
   };
@@ -102,13 +105,34 @@ export function preview(draft, format = 'tree') {
     const d = draft.source.derivedFrom;
     lines.push(`${md ? '- ' : ''}改版自：${d.name || '（未命名）'}${d.templateID ? `（${String(d.templateID).slice(0, 8)}…）` : ''}；✎＝本次新增或修改`);
   }
+  // 排版屬性（mount、layout）：頁籤頁底下列出掛進來的區塊，同一列並排的區塊互相標示
+  const AREA_NAME = n => `區塊 #${n.itemid} ${AREA[n.itemtype] || n.itemtype}`;
+  const nodeOf = a => (a.imported || a.structured ? a.area : { itemtype: 'form', itemid: a.itemid });
+  const mountedBy = new Map();     // 頁籤 itemid → Map(pageid → [區塊名稱])
+  const rowMates = new Map();      // 列代號 → [{ itemid, span }]
+  for (const a of draft.areas) {
+    const mt = areaMount(a), ly = areaLayout(a), n = nodeOf(a);
+    if (mt) {
+      const pages = mountedBy.get(String(mt.tab)) || mountedBy.set(String(mt.tab), new Map()).get(String(mt.tab));
+      pages.set(String(mt.page), [...(pages.get(String(mt.page)) || []), `${AREA_NAME(n)}${a.title ? '「' + a.title + '」' : ''}`]);
+    } else if (ly && ly.row !== undefined) rowMates.set(String(ly.row), [...(rowMates.get(String(ly.row)) || []), { itemid: n.itemid, span: ly.span }]);
+  }
+  const pageTitle = mt => {
+    const host = draft.areas.map(nodeOf).find(n => String(n.itemid) === String(mt.tab));
+    const page = host && (host.item || []).find(p => String(p.pageid) === String(mt.page));
+    return page ? `「${page.datatitle || ''}」` : `（找不到 pageid ${mt.page}）`;
+  };
   for (const a of draft.areas) {
     const node = a.imported || a.structured ? a.area : { itemtype: 'form', itemid: a.itemid, authread: a.authread, gettext: a.gettext, item: a.items };
     const hidden = a.imported ? !(node.authread || []).includes('doctor') : a.hidden;
-    const flags = [a.imported ? null : '新增', hidden ? '隱藏' : null, node.gettext ? null : '不回傳 HIS'].filter(Boolean).join('、');
+    const mt = areaMount(a), ly = areaLayout(a);
+    const mates = ly && ly.row !== undefined ? (rowMates.get(String(ly.row)) || []) : [];
+    const flags = [a.imported ? null : '新增', hidden ? '隱藏' : null, node.gettext ? null : '不回傳 HIS',
+      mt ? `放入頁籤 #${mt.tab} ${pageTitle(mt)}頁` : null,
+      ly && !mt ? `並排 列 ${ly.row}：寬 ${ly.span}/12${ly.sticky ? '、捲動時固定' : ''}${mates.length > 1 ? `（同列 ${mates.map(x => `#${x.itemid}=${x.span}`).join(' | ')}）` : '（同列沒有其他區塊）'}` : null].filter(Boolean).join('、');
     const head = `區塊 #${node.itemid} ${AREA[node.itemtype] || node.itemtype}${a.title ? '：' + a.title : ''}${flags ? `（${flags}）` : ''}`;
     lines.push(md ? `\n**${head}**\n` : `└ ${head}`);
-    const body = node.itemtype === 'form' ? streamLines(node.item, touched) : node.itemtype === 'embed' ? embedLines(node) : nestedLines(node, touched);
+    const body = node.itemtype === 'form' ? streamLines(node.item, touched) : node.itemtype === 'embed' ? embedLines(node) : nestedLines(node, touched, mountedBy.get(String(node.itemid)));
     for (const l of body) lines.push(md ? '- ' + l : '   ├ ' + l);
   }
   const pend = draft.pendingDictionaries || [];
