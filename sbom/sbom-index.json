@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-12T16:40:25.825Z",
-  "plugin_version": "3.24.0",
-  "mcp_version": "2.26.0",
+  "generated_at": "2026-12-19T16:37:40.447Z",
+  "plugin_version": "3.27.0",
+  "mcp_version": "2.29.0",
   "files": [
     {
       "file": "sbom-plugin.json",

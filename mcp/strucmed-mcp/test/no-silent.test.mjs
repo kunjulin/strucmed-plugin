@@ -168,13 +168,13 @@ test('M14：VERSION 取自 package.json，generator 與實際版本一致', asyn
   const { VERSION } = await import('../src/export.mjs');
   const pkg = JSON.parse(fs.readFileSync(path.join(HERE, '../package.json'), 'utf8'));
   assert.equal(VERSION, pkg.version);
-  assert.equal(pkg.version, '2.26.0');
+  assert.equal(pkg.version, '2.29.0');
 });
 
 test('M15：所有線上寫入工具的描述以寫入性質開頭', async () => {
   const { ONLINE_WRITE_TOOLS } = await import('../src/online-write-tools.mjs');
   const writers = ONLINE_WRITE_TOOLS.filter(x => !/唯讀/.test(x.description.slice(0, 20)));
-  assert.equal(writers.length, 7);
+  assert.equal(writers.length, 9);
   for (const x of writers) {
     assert.ok(x.description.startsWith('（只產生計畫，不寫入）'), x.name);
     assert.ok(x.description.includes('（寫入，需 confirm_token 與瀏覽器確認）'), x.name);

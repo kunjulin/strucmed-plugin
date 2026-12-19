@@ -41,6 +41,8 @@ let usage = { scannedAt: '2026-10-27T02:00:00Z', uses: [{ dic: 'D1', templateID:
 const dictConflict = (res, d) => json(res, 409, { ok: false, error: { code: 'E_CONFLICT', message: '字典已被修改', details: { etag: dc.etag(d.dicComment), current: dictItem(d) } } });
 let notes = [{ dictID: 'T-1', dictVal: '跌倒評估' }];   // struNote 清單   // 新建的範本從 T-101 起，不與預設的 T-1 衝突
 
+const cases = [];   // 個管計畫（api/v2/cases/workspaces）
+
 // ── 假伺服器 ────────────────────────────────────────────────
 let fake, port, reqs = [], tokenSeq = 0, validAccess = new Set(), validRefresh = new Set();
 const issued = [];                             // 發出過的 token：也不可出現在 tool 回應
@@ -140,6 +142,18 @@ function handler(req, res) {
         ? { row: i + 1, ok: false, code: 'E_DELETED_EXISTS', message: '有已刪除的同名字典', dicName: row.dicName }
         : { row: i + 1, ok: true, action: 'create', id: 'D-' + (++dictSeq), dicName: row.dicName });
       return json(res, 200, { ok: true, total: results.length, succeeded: results.filter(x => x.ok).length, results });
+    }
+    if (req.method === 'GET' && p === 'api/v2/cases/workspaces') return json(res, 200, { ok: true, canCreate: true, items: cases });
+    if (req.method === 'GET' && p === 'api/v2/cases/workspaces/1') return cases.length ? json(res, 200, { ok: true, workspace: cases[0] }) : json(res, 404, { ok: false, error: { code: 'E_NOT_FOUND', message: '找不到這個個管計畫' } });
+    if (req.method === 'PUT' && p === 'api/v2/cases/workspaces/1') {
+      if (!cases.length) return json(res, 404, { ok: false, error: { code: 'E_NOT_FOUND', message: '找不到這個個管計畫' } });
+      if (body.intakeTemplateId && body.intakeTemplateId !== cases[0].intakeTemplateId) return json(res, 400, { ok: false, error: { code: 'E_INVALID_INPUT', message: '收案表單建立後不可更改' } });
+      cases[0] = { ...cases[0], ...body }; return json(res, 200, { ok: true, workspace: cases[0] });
+    }
+    if (req.method === 'POST' && p === 'api/v2/cases/workspaces') {
+      if (behavior.casesOff) return json(res, 403, { ok: false, error: { code: 'E_NOT_ENABLED', message: '這個站台沒有開啟個案管理（V2:Cases:Enabled）' } });
+      const w = { id: cases.length + 1, ...body, ownerId: 'D00001', role: 'owner', members: 0, reviewDue: false }; cases.push(w);
+      return json(res, 200, { ok: true, workspace: w });
     }
     if (req.method === 'GET' && p === 'api/v2/me/notes') return json(res, 200, { ok: true, fillID: 'N1', items: notes });
     if (req.method === 'PUT' && p === 'api/v2/me/notes') { notes = (body.items || []).map(x => ({ dictID: x.dictID, dictVal: x.dictVal })); return json(res, 200, { ok: true, fillID: 'N1', count: notes.length }); }
@@ -1120,6 +1134,75 @@ test('online_me_notes_get/set: incremental diff plan, two-step PUT, no-change sh
   assert.deepEqual(put.body, { items: [{ dictID: 'T-2', dictVal: '疼痛評估' }] });
   const bad = await mcp.call('online_me_notes_set', { items: [{ template_id: 'bad id!', name: 'x' }] });
   assert.equal(bad.error.code, 'E_INVALID_INPUT');
+});
+
+test('online_case_workspaces / online_case_workspace_create: read-only list, two-step create, input checks', async () => {
+  await browserLogin(mcp, {});
+  cases.length = 0;
+  const empty = await mcp.call('online_case_workspaces', {});
+  assert.equal(empty.ok, true, JSON.stringify(empty));
+  assert.equal(empty.data.can_create, true);
+  assert.equal(empty.data.count, 0);
+  assert.match(empty.data.open_url, /\/note\/\?case$/);
+  const args = { name: '心衰竭個管', intake_template_id: 'T-IN', forms: [{ template_id: 'T-EV', name: '追蹤評估' }, { template_id: 'T-EV' }], status_field: '收案狀態', manager_field: '個管師', list_fields: ['收案日期'] };
+  const plan = await mcp.call('online_case_workspace_create', args);
+  assert.equal(plan.ok, true, JSON.stringify(plan));
+  assert.equal(plan.data.plan.forms.length, 1, '重複的評估表單只留一張');
+  assert.ok(plan.data.plan.notes.some(n => n.includes('收案編號')), '沒設收案編號欄位要提醒');
+  assert.equal(reqs.filter(x => x.method === 'POST' && x.path.endsWith('/api/v2/cases/workspaces')).length, 0, 'plan step does not write');
+  const done = await browserApprove(mcp, 'online_case_workspace_create', { ...args, confirm_token: plan.data.confirm_token });
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.equal(done.data.workspace.id, 1);
+  assert.equal(done.data.workspace.role, 'owner');
+  assert.match(done.data.workspace.open_url, /\/note\/\?case=1$/);
+  const post = reqs.find(x => x.method === 'POST' && x.path.endsWith('/api/v2/cases/workspaces'));
+  assert.deepEqual(post.body, { name: '心衰竭個管', intakeTemplateId: 'T-IN', forms: [{ templateId: 'T-EV', name: '追蹤評估' }], statusField: '收案狀態', managerField: '個管師', caseNoField: '', listFields: ['收案日期'] });
+  const one = await mcp.call('online_case_workspaces', { id: 1 });
+  assert.equal(one.data.workspace.intake_template_id, 'T-IN');
+  assert.deepEqual(one.data.workspace.forms, [{ template_id: 'T-EV', name: '追蹤評估' }]);
+  for (const bad of [{ name: '', intake_template_id: 'T-IN' }, { name: 'x', intake_template_id: 'bad id!' }, { name: 'x', intake_template_id: 'T-IN', status_field: 'a,b' },
+    { name: 'x', intake_template_id: 'T-IN', list_fields: ['a', 'b', 'c', 'd'] }]) {
+    const r = await mcp.call('online_case_workspace_create', bad);
+    assert.ok(['E_INVALID_INPUT', 'E_LIMIT'].includes(r.error.code), JSON.stringify(r));
+  }
+  assert.equal((await mcp.call('online_case_workspaces', { id: 0 })).error.code, 'E_INVALID_INPUT');
+  // 站台沒開：第二段才會碰到伺服器，錯誤訊息帶出站台的說明
+  behavior.casesOff = true;
+  const p2 = await mcp.call('online_case_workspace_create', { name: '另一個', intake_template_id: 'T-IN' });
+  const off = await browserApprove(mcp, 'online_case_workspace_create', { name: '另一個', intake_template_id: 'T-IN', confirm_token: p2.data.confirm_token });
+  assert.equal(off.ok, false);
+  assert.match(off.error.message, /V2:Cases:Enabled/);
+});
+
+test('online_case_workspace_update: merges with current settings, shows changes, two-step PUT', async () => {
+  await browserLogin(mcp, {});
+  cases.length = 0;
+  cases.push({ id: 1, name: 'OPAT', intakeTemplateId: 'T-IN', forms: [{ templateId: 'T-EV', name: '每日施打紀錄' }], statusField: 'OPAT收案狀態', managerField: '',
+    caseNoField: 'OPAT收案編號', listFields: ['OPAT起始日'], ownerId: 'D00001', role: 'owner', members: 1, reviewDue: false });
+  const args = { id: 1, add_forms: [{ template_id: 'T-EV2' }], list_fields: ['OPAT起始日', 'OPAT預計療程天數'] };
+  const plan = await mcp.call('online_case_workspace_update', args);
+  assert.equal(plan.ok, true, JSON.stringify(plan));
+  assert.deepEqual(plan.data.plan.changes.map(c => c.field).sort(), ['清單欄位', '評估表單'].sort());
+  assert.equal(reqs.filter(x => x.method === 'PUT' && x.path.endsWith('/api/v2/cases/workspaces/1')).length, 0, 'plan step does not write');
+  const done = await browserApprove(mcp, 'online_case_workspace_update', { ...args, confirm_token: plan.data.confirm_token });
+  assert.equal(done.ok, true, JSON.stringify(done));
+  const put = reqs.find(x => x.method === 'PUT' && x.path.endsWith('/api/v2/cases/workspaces/1'));
+  assert.deepEqual(put.body, { name: 'OPAT', intakeTemplateId: 'T-IN', forms: [{ templateId: 'T-EV', name: '每日施打紀錄' }, { templateId: 'T-EV2', name: 'T-EV2' }],
+    statusField: 'OPAT收案狀態', managerField: '', caseNoField: 'OPAT收案編號', listFields: ['OPAT起始日', 'OPAT預計療程天數'] }, '沒傳的欄位沿用現值，整份送出');
+  assert.deepEqual(done.data.workspace.list_fields, ['OPAT起始日', 'OPAT預計療程天數']);
+  // 移除評估表單、沒有差異、參數衝突、不是主持人
+  const rm = await mcp.call('online_case_workspace_update', { id: 1, remove_forms: ['T-EV2'] });
+  assert.ok(rm.data.plan.changes.some(c => c.after.startsWith('拿掉')), JSON.stringify(rm));
+  assert.equal((await mcp.call('online_case_workspace_update', { id: 1, name: 'OPAT' })).error.code, 'E_INVALID_INPUT');
+  assert.equal((await mcp.call('online_case_workspace_update', { id: 1, forms: [], add_forms: [] })).error.code, 'E_INVALID_INPUT');
+  cases[0].role = 'member';
+  assert.match((await mcp.call('online_case_workspace_update', { id: 1, name: '改名' })).error.message, /主持人/);
+  cases[0].role = 'owner';
+  // 確認之後現值被別人改過：confirm_token 對不上
+  const p2 = await mcp.call('online_case_workspace_update', { id: 1, name: '改名' });
+  cases[0].statusField = '別人改的';
+  const stale = await mcp.call('online_case_workspace_update', { id: 1, name: '改名', confirm_token: p2.data.confirm_token });
+  assert.equal(stale.error.code, 'E_CONFIRM_MISMATCH');
 });
 
 // ── docs/14：字典 JSON 說明、補述、體系升級 ─────────────────

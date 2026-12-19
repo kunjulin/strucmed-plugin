@@ -44,8 +44,8 @@
 - `ROUND` 剛好落在 5 的邊界時以 runtime（Calx）的浮點結果為準，可能和手算差最後一位：BMI 160 cm／80 kg 數學上是 31.25，runtime 顯示 31.2 不是 31.3。`formula_check` 的試算例與需求裡的範例值都避開 .x5 邊界；臨床切點剛好落在邊界時在白話註明「以 runtime 顯示值為準」。
 - 巨集步驟與參數以**引號外**的最外層逗號切分：平台 `TempHtml.js` 20261124b（kunjulin/strucmed#264）起，引號（`"` 或 `'`，以同一種引號結束）內的半形逗號與括號不算分隔與深度，提示詞可以寫 `"1) 列出, 2) 摘要"`。HIS 端部署新版前，舊版 runtime 仍會切開（`W_MACRO_SPLIT_NEEDS_DEPLOY`），需要在舊版運作時改用全形標點或 `CHAR(44)`／`CHAR(40)`／`CHAR(41)`。
 - 字串裡要放同一種引號時改用另一種引號包住（`"patient's note"`、`'他說"好"'`），或用 `CHAR(34)`／`CHAR(39)`：Calx 不支援 `""` 跳脫（`E_FORMULA_SYNTAX`），runtime 切分也不認 `\"`（`E_MACRO_SPLIT`）。整段以引號包住的舊式步驟（`"LLMQUERY(6, 'x, y', A2)"`）裡，字串要用另一種引號。
-- 巨集的**寫入目標**（`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID`／`TEXTPREVIEW` 的第一個參數）寫 itemid 數字：`LLMQUERY(10, …)`。runtime 會先以 Calx 求值，寫成 `A10` 得到的是欄位 #10 的**內容**，回覆寫不到 #10（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成 `3`。
-- 步驟指令大小寫固定：`LLMQUERY`、`LLMvision`、`LLMATTACH`、`ATTACHTRANSCRIBE`、`MACRO`、`VOICETOTEXT`、`TEXTPREVIEW`，而且要放在步驟開頭；不要把 LLMQUERY 放進 IF。
+- 巨集的**寫入目標**（`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID`／`TEXTPREVIEW`／`AIRESULT` 的第一個參數）寫 itemid 數字：`LLMQUERY(10, …)`。runtime 會先以 Calx 求值，寫成 `A10` 得到的是欄位 #10 的**內容**，回覆寫不到 #10（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成 `3`。
+- 步驟指令大小寫固定：`LLMQUERY`、`LLMvision`、`LLMATTACH`、`ATTACHTRANSCRIBE`、`MACRO`、`VOICETOTEXT`、`TEXTPREVIEW`、`AIRESULT`，而且要放在步驟開頭；不要把 LLMQUERY 放進 IF。
 - 模型名稱要加引號並在清單內（`nemotron35`、`tnemotron35`、`tnemotron35-low`、`gemma3_12b`、`medgemma`…；選法見 `ModelWhitelist.md` §3）。拼錯時平台會靜默改用預設模型。qwen 系列是落日模型（2027-01-01 自 LlmGateway 下架，院方建議不採用）：新寫或改到的巨集 `E_LLM_MODEL_SUNSET`，原表單既有、沒動到的 `W_LLM_MODEL_SUNSET`，都附替代寫法（`ModelWhitelist.md` §5）。`nemotron35`、`gemma4_31b` 系列只經院內 LlmGateway（`W_LLM_MODEL_GATEWAY_ONLY`）：沒有 Gateway 的站台 `LLMQUERY` 不送出，見 `ModelWhitelist.md` §1。
 - `LLMQUERY` 的第 4 個參數 `temp`（選填）：`LLMQUERY(id, prompt, model, temp)`，0～1 的 temperature（回答的變化程度），有寫時蓋過模型代號的預設值。**預設不要寫**：平台 20261209 起 `nemotron35`、`gemma4_31b` 系列的預設值已經調低（不思考 0.1，思考 0.2、`-low` 0.1），一般表單用代號就夠；只有使用者明確要求更固定（寫 `0`～`0.1`）或更有變化時才寫。思考模式不要寫 `0`（極低溫比較容易重複輸出）。有寫就回 `W_LLM_TEMP_PLATFORM`：需要平台 `TempHtml.js` 20261209 以上、舊站 `/go/` 已同步，更舊的 runtime 遇到 4 個參數會把模型當成空的、默默改用預設模型；院外站台不看這個參數。超出 0～1、不是數字、空字串回 `W_LLM_TEMP_RANGE`；超過 4 個參數回 `E_MACRO_SYNTAX`。`LLMvision`、`LLMATTACH` 沒有這個參數（`LLMATTACH` 的第 4 個參數是容器 id）。temperature 低不保證逐字相同，要固定格式仍然靠提示詞（`PromptPatterns.md`）。
 - 計算式不能用巨集專用函數（HISQUERY、SETVALUEBYID、LLMQUERY…）。
@@ -59,6 +59,11 @@
   - 第二個參數只能是字面值 `"auto"`（其他字串 `E_TEXTPREVIEW_MODE`；寫成欄位或運算式時 runtime 掃描不到，`W_TEXTPREVIEW_MODE`）。
   - 目標欄位本身不進報告文字。它不該綁字典（`W_TEXTPREVIEW_DICT`），所在區塊建議 `return_text: false`（`W_TEXTPREVIEW_AREA`：同區塊的標題與按鈕說明會進報告）。不送任何資料到 LLM，不列入 AI 資料流。
   - 編輯器「重新編號」會跟著改 `TEXTPREVIEW` 的目標 id（其他巨集的 id 不會），仍列入 `W_RENUMBER_MACRO` 的提醒範圍。配方見 `MacroRecipes.md` R13。
+- 病人最近一次 AI 推論結果 `AIRESULT(id)`／`AIRESULT("")`（平台 `TempHtml.js` 20261216c 起，kunjulin/strucmed#344）：以網址上的病歷號、登入者與科部，經 strucmed 伺服器（`api/v2/runtime/query/ai-result`）向醫科 LatestAIResult 取回一段文字寫進 `id`，後續步驟以 `A<id>` 讀取（例如接 `LLMQUERY` 摘要）。`AIRESULT("")` 只查詢、不寫欄位，後續步驟讀不到結果（`W_AIRESULT_NO_TARGET`），一般不要用。
+  - 只能是巨集步驟、放在步驟開頭（計算式用 `E_MACRO_STEP_POSITION`；大小寫不對 `E_MACRO_STEP_CASE`）；參數只有一個，**不能指定病歷號**（`E_MACRO_SYNTAX`）。
+  - `id` **直接寫 itemid 數字**：寫 `A12` 是 `E_MACRO_TARGET_REF`；目標建議段落輸入框，可用 `textarea`／`textbox`／`label`（其他 `E_MACRO_TARGET_TYPE`；不存在 `E_REF_BROKEN`）。`form_build` 的 `{AR}` 在這個位置自動換成數字。目標欄位不要綁字典：結果是 AI 產生的參考資訊，不是醫師判讀。
+  - 非病人表單不查詢（`E_NOPATIENT_AIRESULT`）。查無資料時欄位寫空字串；站台未設定或查詢失敗時跳出提示、**中止後續步驟**。
+  - 接 `LLMQUERY` 時，`AIRESULT` 的結果會送進 LLM：同時列入 AI 資料流（`W_AI_DATAFLOW`）。配方見 `MacroRecipes.md` R14。
 
 **交付時必須告知**：
 - `W_AI_DATAFLOW`：哪些欄位會送到 LLM／語音服務（manifest「AI 資料流」）。模型白名單與上架審查待院方決議。
@@ -66,6 +71,8 @@
 - `W_RENUMBER_MACRO`：匯入後**不要按「重新編號」**。
 - `W_LAYOUT_RUNTIME`：表單用了區塊排版屬性 `mount`／`layout`，需要平台 `TempHtml.js` 20261212 以上；IE11 的 `temp.html` 與尚未同步的舊站 `/go/` 會降級為依範本順序往下排（欄位值、報告文字、存檔不受影響）。
 - `W_TEXTPREVIEW_NEEDS_DEPLOY`：`TEXTPREVIEW` 要等平台 20261212 部署到 HIS 端後才有作用；舊 runtime 不認得這個步驟，預覽欄位會是空的，其他步驟不受影響。
+- `W_AIRESULT_NEEDS_DEPLOY`：`AIRESULT` 需要平台 `TempHtml.js` 20261216c 以上，**而且站台設定了 `V2:AiResult:Url`**（未設定時跳出「站台未開放」並中止後續步驟）；舊站 `/go/` 不支援，舊 runtime 按鈕會顯示 `#NAME?`。HIS 端部署並設定後可在 `.strucmed/policy.json` 設 `"runtime_ai_result": true` 關閉此警告。
+- `W_AIRESULT_DATAFLOW`：`AIRESULT` 會以網址上的病歷號、登入者與科部向醫科 LatestAIResult 取回病人最近一次 AI 推論結果（院內站台、院外不提供）；結果是 AI 產生的參考資訊，交付時要告知使用者並列在 manifest「AI 資料流」；接 `LLMQUERY` 時另有 `W_AI_DATAFLOW`。
 - `W_FORMULA_FN_NEEDS_DEPLOY`：TEXT、VALUE、MEDIAN 等函數要等平台 #25 部署後才可用。
 - `W_MACRO_SPLIT_NEEDS_DEPLOY`：巨集字串內的半形逗號或括號要等平台 #264（`TempHtml.js` 20261124b）部署到 HIS 端後才能正確切分。
 - `W_PATIENT_DATA_READ`：HIS 參照與 lookup 函數會在 HIS 端讀取病人資料。

@@ -112,6 +112,8 @@ MCP 在回應 `initialize`／`tools/list` 前並行探測兩個站台的 `api/he
 | `online_dictionary_memo_batch` | `PUT api/v2/dictionaries/memo/batch`（舊站台退回逐本 `PUT {id}/memo`，≤ 15 本） | **寫入字典補述**（flag `dictionaryWrite`）；一次 ≤ 100 本、逐本 If-Match（第二次呼叫帶 plan 的 `etags`）；取得計畫後被改的字典 → `E_CONFLICT`（`details.stale`，不開確認頁）；逐本回報，部分衝突 `W_PARTIAL_CONFLICT`。選填 `draft_id`：hooks 檢查 `memo-plan.md`（或上架計畫）的核准 |
 | `online_dictionary_usage` | `GET api/v2/dictionaries/usage`、`/{id}/usage` | 唯讀；字典使用索引（平台每日掃描範本，只有範本名稱、資料夾、欄位 id）；不帶 id 時把各字典使用表單數寫進本機索引供 `dictionary_suggest` 排序；沒掃描過 `W_USAGE_NOT_SCANNED` |
 | `online_me_notes_get`／`online_me_notes_set` | `GET/PUT api/v2/me/notes` | struNote 表單清單；set 整份取代（`add`／`remove` 增量），兩段式 plan 顯示新增／移除／改名 |
+| `online_case_workspaces`／`online_case_workspace_create` | `GET api/v2/cases/workspaces`、`GET …/{id}`、`POST api/v2/cases/workspaces` | struNote 個案管理的個管計畫設定；create 兩段式（收案表單、評估表單、欄位對應，主持人＝登入者）。個案清單、成員名單、病人紀錄沒有 tool |
+| `online_case_workspace_update` | `GET` 再 `PUT api/v2/cases/workspaces/{id}` | 改版個管計畫設定（名稱、評估表單、欄位）；只傳要改的參數、其餘沿用現值，plan 列出差異；兩段式，限主持人，收案表單不可更換（平台 2026-12-19 起把這個端點放進 strucmed-mcp 白名單） |
 
 token 過期（401）時自動以 refresh token（`POST api/v2/auth/refresh`）換新並重試一次；refresh 也失敗時清除 session，回 `E_AUTH` 要求重新 `online_login`。錯誤碼：`E_ONLINE_DISABLED`（`STRUCMED_SITE=offline`、兩個站台都連不到或網址不合規定）、`E_AUTH`（未登入、登入頁按了拒絕、token 失效或登入超過 8 小時）、`E_UPSTREAM`（伺服器或倉儲錯誤、連不到、轉址；`details.status` 為 HTTP 狀態）。
 

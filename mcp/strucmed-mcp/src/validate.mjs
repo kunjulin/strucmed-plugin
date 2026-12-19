@@ -169,7 +169,7 @@ export function presetPhiFindings(presets) {
 // 紀錄表頭（院方 2026-11-22 核定）：chtno＝保留代碼、deptNo＝APP、opdno＝APP（紀錄主體）、recNo＝紀錄鍵。
 // 函數名稱以字串以外的部分比對（提示詞文字裡提到函數名不算）。
 export const NOPATIENT_FUNCS = {
-  HISQUERY: 'E_NOPATIENT_HISQUERY',
+  HISQUERY: 'E_NOPATIENT_HISQUERY', AIRESULT: 'E_NOPATIENT_AIRESULT',
   LOOKUPDW: 'E_NOPATIENT_LOOKUPDW', DWLOOKUP: 'E_NOPATIENT_LOOKUPDW', LOOKUPDEFAULTSETTING: 'E_NOPATIENT_LOOKUPDW',
   SETLOOKUPDEFAULT: 'E_NOPATIENT_LOOKUPDW', LOOKUPIOT: 'E_NOPATIENT_LOOKUPDW',
   G_CHTNO: 'E_NOPATIENT_CHTNO_FUNC', GETCHTNO: 'E_NOPATIENT_CHTNO_FUNC',
@@ -178,6 +178,7 @@ export const NOPATIENT_FUNCS = {
 };
 const NOPATIENT_WHY = {
   E_NOPATIENT_HISQUERY: '會在 HIS 端以病歷號讀取病人資料；非病人表單沒有病人，平台執行時不送出，請移除',
+  E_NOPATIENT_AIRESULT: '會以病歷號查病人最近一次 AI 推論結果；非病人表單沒有病人，平台執行時不送出，請移除',
   E_NOPATIENT_LOOKUPDW: `會以病歷號查倉儲；非病人表單的病歷號是所有人共用的保留代碼（預設 ${NOPATIENT_CODE}），平台執行時不送出，請移除`,
   E_NOPATIENT_CHTNO_FUNC: `讀到的是保留代碼（預設 ${NOPATIENT_CODE}），不是病歷號，請移除`,
   W_NOPATIENT_OPDNO_FUNC: `非病人表單沒有就醫／檢查號：G_OPDNO()／GETOPDNO() 讀到的是紀錄主體代碼（現行固定 ${NOPATIENT_SUBJECT}），GETPACSNO() 不是檢查號（表單頁忽略傳入的 pacsno）；不要當成就醫號使用，請確認是否需要`,
@@ -487,8 +488,12 @@ export function validateDraft(draft, dictIndex, policy = {}) {
     if (areaNode(t.area).gettext !== false) warn('W_TEXTPREVIEW_AREA', `#${tid}：文字預覽欄位所在的區塊 #${areaNode(t.area).itemid} 會回傳文字：預覽欄位本身不進報告文字，但同區塊的標題、按鈕說明會；建議把預覽欄位放在 return_text:false 的獨立區塊`, tid);
   }
   if (macroIds) warn('W_RENUMBER_MACRO', '表單有巨集或 LLM 按鈕：編輯器「重新編號」不會更新巨集內容中的 A<n>、目標 id 與附件容器 id（計算式裡的 ATTACHCOUNT 也是；只有 TEXTPREVIEW 的目標 id 與區塊的 mount.tab 在平台編輯器 20261212 起會跟著改），匯入後請勿按「重新編號」');
-  if (ai.length) {
-    warn('W_AI_DATAFLOW', `有 ${ai.length} 個 AI 步驟會把表單內容送到院內 LLM／語音服務；在院外站台（cgmh.ddns.net、struNote）開啟時改送站台允許的院外 LLM 服務（目前 OpenAI）與院外語音服務（OpenAI、Groq），使用者自備 API 金鑰、第一次使用會出現注意事項，巨集指定的院內模型代號會被忽略（清單見 manifest「AI 資料流」；交付時必須告知使用者）`);
+  // AIRESULT 不送表單內容給 LLM，是以病歷號取回 AI 推論結果：另外提醒，不算進 W_AI_DATAFLOW 的 LLM 步驟數（manifest「AI 資料流」照樣列出）
+  const aiResults = ai.filter(x => x.kind === 'AIRESULT');
+  if (aiResults.length) warn('W_AIRESULT_DATAFLOW', `有 ${aiResults.length} 個 AIRESULT 步驟：以網址上的病歷號、使用者與科部經 strucmed 伺服器向醫科 LatestAIResult 取回病人最近一次 AI 推論結果（院內站台設定 V2:AiResult:Url 才有作用、院外不提供）；結果是 AI 產生的參考資訊，目標欄位建議用段落輸入框、不綁字典，接 LLMQUERY 時會再送進 LLM（清單見 manifest「AI 資料流」；交付時必須告知使用者）`);
+  const llmSteps = ai.filter(x => x.kind !== 'AIRESULT');
+  if (llmSteps.length) {
+    warn('W_AI_DATAFLOW', `有 ${llmSteps.length} 個 AI 步驟會把表單內容送到院內 LLM／語音服務；在院外站台（cgmh.ddns.net、struNote）開啟時改送站台允許的院外 LLM 服務（目前 OpenAI）與院外語音服務（OpenAI、Groq），使用者自備 API 金鑰、第一次使用會出現注意事項，巨集指定的院內模型代號會被忽略（清單見 manifest「AI 資料流」；交付時必須告知使用者）`);
     if (!Array.isArray(policy.gateway_models) && policy.site_external) warnings.push({ code: 'W_LLM_WHITELIST_STALE', expected: true, message: '院外預期：院外站台沒有 LlmGateway，模型名稱只以內建靜態表檢查；院外站台的 AI 巨集改用使用者在設定畫面選的院外模型（巨集指定的院內模型代號會被忽略），院內模型的行為請回院內以 llmgateway_models 更新後實測' });
     else if (!Array.isArray(policy.gateway_models)) warn('W_LLM_WHITELIST_STALE', '模型白名單尚未從 LlmGateway 取得（llmgateway_models），只以內建靜態表檢查模型名稱');
     else if (policy.gateway_stale) warn('W_LLM_WHITELIST_STALE', `LlmGateway 白名單快取已 ${policy.gateway_age_days} 天，建議重新 llmgateway_models`);

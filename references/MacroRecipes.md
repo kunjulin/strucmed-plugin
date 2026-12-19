@@ -167,6 +167,24 @@
   - 可以和其他步驟寫在同一顆按鈕（`MACRO(…), TEXTPREVIEW(<C_pv>, "auto")`），但 `"auto"` 的自動更新與按鈕其他步驟無關。
   - 需要平台 `TempHtml.js` 20261212 以上（`W_TEXTPREVIEW_NEEDS_DEPLOY`）；舊 runtime 預覽欄位是空的。離線預覽頁要本機 runtime 副本也是新版才看得到（`RuntimeVerification.md` §1）。
 
+### R14 帶回病人最近一次 AI 推論結果（AIRESULT，平台 20261216c 起）
+- 觸發：使用者按按鈕（`action_id` 留空）。
+- 控制項：`C_ai` textarea（**不綁字典**，標題寫清楚「AI 推論結果（參考）」）；要整理成摘要時再加 `C_sum` textarea。
+- 腳本：
+  ```
+  AIRESULT(<C_ai>)
+  ```
+  帶回後交給 LLM 整理：
+  ```
+  AIRESULT(<C_ai>), LLMQUERY(<C_sum>, CONCATENATE("請用三行摘要以下 AI 判讀結果，保留日期與檢查名稱：", A<C_ai>), "gemma4_31b")
+  ```
+  一定要寫目標欄位：下一步只能以 `A<C_ai>` 讀到結果，原文也留給使用者核對（`AIRESULT("")` 不寫欄位，`W_AIRESULT_NO_TARGET`）。
+- 參數：只有目標 id（直接寫 itemid 數字，`form_build` 寫 `{C_ai}`）；病歷號、使用者與科部由 runtime 從網址帶，**不能自己指定**。
+- 注意：
+  - 只能在病人表單用（`E_NOPATIENT_AIRESULT`）；結果是 AI 產生的參考資訊，交付時告知（`W_AIRESULT_DATAFLOW`），接 `LLMQUERY` 時一併列入 AI 資料流（`W_AI_DATAFLOW`）。
+  - 查無資料時欄位寫空字串，下一步照常執行；站台未設定或查詢失敗時中止後續步驟。
+  - 需要平台 `TempHtml.js` 20261216c 以上且站台設定 `V2:AiResult:Url`（`W_AIRESULT_NEEDS_DEPLOY`）；舊站 `/go/` 不支援。離線預覽頁不會真的查詢。
+
 ## 4. 建置與驗證
 
 - 每一步先 `formula_check`（`kind: macro`，帶 `draft_id` 檢查參照與目標型別）；LLM 控制項用 `kind: prompt`。

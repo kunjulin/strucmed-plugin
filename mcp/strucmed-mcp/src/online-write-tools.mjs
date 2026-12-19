@@ -538,8 +538,174 @@ export const ONLINE_WRITE_TOOLS = [
       if (r.status !== 200) mapWriteError(r, '寫入 struNote 清單');
       return { fill_id: (r.json && r.json.fillID) || null, count: (r.json && r.json.count) ?? next.length, items: next };
     }
+  },
+  {
+    name: 'online_case_workspaces',
+    description: '（online，唯讀）struNote 個案管理的個管計畫設定（GET api/v2/cases/workspaces）：登入者是主持人或成員的個管計畫；帶 id 時讀單一個管計畫。' +
+      '只有設定（名稱、收案表單、評估表單、欄位、角色、成員數），不含個案清單、病人紀錄與成員名單（平台對本工具的 token 一律回 403，請使用者在 struNote 操作）。' +
+      '站台沒開 V2:Cases:Enabled 時回錯誤（HTTP 403）。',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', minimum: 1, description: '個管計畫編號（省略＝列出全部）' } } },
+    async handler({ id }) {
+      const base = online.baseUrl();
+      if (id != null) {
+        const r = await online.call('GET', `api/v2/cases/workspaces/${caseId(id)}`, {}, '讀取個管計畫');
+        return { workspace: caseView(r && r.workspace, base) };
+      }
+      const r = await online.call('GET', 'api/v2/cases/workspaces', {}, '讀取個管計畫');
+      const items = (Array.isArray(r && r.items) ? r.items : []).map(w => caseView(w, base));
+      return { can_create: !!(r && r.canCreate), count: items.length, items, open_url: caseUrl(base, '') };
+    }
+  },
+  {
+    name: 'online_case_workspace_create',
+    description: TWO_STEP + '（online，建立個管計畫）建立一個 struNote 個案管理的個管計畫（POST api/v2/cases/workspaces）：收案表單＋評估表單＋欄位對應，主持人＝登入者。' +
+      '需要站台開啟 V2:Cases:Enabled，且登入者在 V2:Cases:Creators 或是系統管理者。收案表單與評估表單必須是已上架的病人表單（非病人表單不行）；收案表單建立後不可更換。' +
+      '兩段式：第一次不帶 confirm_token 回 plan，**plan 必須給使用者確認**；同意後帶 confirm_token 再呼叫一次。' + SECOND_CALL +
+      '成員名單不在這裡管理：建立後請主持人在 struNote 的「成員」頁加入。',
+    inputSchema: { type: 'object', required: ['name', 'intake_template_id'], properties: {
+      name: str('個管計畫名稱（≤60 字）'),
+      intake_template_id: str('收案表單的範本 ID（它的每一筆紀錄是一個個案）'),
+      forms: { type: 'array', items: { type: 'object', required: ['template_id'], properties: { template_id: str('評估表單的範本 ID'), name: str('顯示名稱（≤60 字；省略＝伺服器用範本名稱）') } }, description: '評估表單（最多 20 張）' },
+      status_field: str('收案表單上「收案狀態」的字典名稱（清單的狀態篩選；可省略）'),
+      manager_field: str('收案表單上「個管師」的字典名稱，值是工號（非成員憑它看到自己負責的個案；可省略）'),
+      case_no_field: str('評估表單上記「收案編號」的字典名稱（把評估紀錄歸到某一次收案；從個案頁按「＋ 新增」開的評估表單由 struNote 自動填入；可省略）'),
+      list_fields: { type: 'array', items: { type: 'string' }, description: '個案清單與總覽每列多顯示的收案表單欄位（字典名稱，最多 3 個）' },
+      confirm_token: str('第二次呼叫帶入') } },
+    async handler({ name, intake_template_id, forms, status_field, manager_field, case_no_field, list_fields, confirm_token }) {
+      const user = online.currentUser();
+      const base = online.baseUrl();
+      const body = caseBody({ name, forms, status_field, manager_field, case_no_field, list_fields });
+      body.intakeTemplateId = checkId(intake_template_id, 'intake_template_id');
+      const h = confirm.hashPayload({ action: 'case-workspace-create', base, user: user.userId, body });
+      const title = body.name;
+      if (!confirm_token) {
+        const notes = caseNotes(body);
+        const plan = { action: '建立個管計畫', site: base, owner: user.userId, ...body, notes };
+        approve.offer('online_case_workspace_create', h, `建立個管計畫「${title}」`, plan);
+        return { plan, confirm_token: confirm.issue('online_case_workspace_create', h), next: '請把 plan（名稱、收案表單、評估表單、欄位）給使用者確認，同意後帶 confirm_token 再呼叫一次' };
+      }
+      confirm.verify('online_case_workspace_create', h, confirm_token);
+      const ok = await approve.awaitApproval('online_case_workspace_create', h);
+      if (ok.pending) return ok;
+      const r = await online.callRaw('POST', 'api/v2/cases/workspaces', { body }, '建立個管計畫');
+      if (r.status !== 200 && r.status !== 201) mapWriteError(r, '建立個管計畫');
+      const ws = caseView(r.json && r.json.workspace, base);
+      return { workspace: ws, next: `請主持人在平板或瀏覽器開 ${ws.open_url}，到「成員」頁加入成員，再按「＋ 新增收案」建立第一個個案` };
+    }
+  },
+  {
+    name: 'online_case_workspace_update',
+    description: TWO_STEP + '（online，改版個管計畫）修改既有個管計畫的設定（PUT api/v2/cases/workspaces/{id}）：名稱、評估表單、收案狀態／個管師／收案編號欄位、清單欄位。只有主持人可以改；收案表單不可更換。' +
+      '只傳要改的參數，沒傳的沿用現值（工具先讀現值再整份送出，平台的 PUT 是整份取代）；要清空某個欄位就傳空字串或空陣列。新加的評估表單必須是已上架的病人表單；拿掉評估表單不會刪除紀錄。' +
+      '兩段式：第一次不帶 confirm_token 回 plan（含 changes 差異），**plan 必須給使用者確認**；同意後帶 confirm_token 再呼叫一次（送出前會再讀一次現值，期間被別人改過就回 E_CONFIRM_MISMATCH，請重新取得計畫）。' + SECOND_CALL +
+      '成員不在這裡管理。',
+    inputSchema: { type: 'object', required: ['id'], properties: {
+      id: { type: 'integer', minimum: 1, description: '個管計畫編號（online_case_workspaces 的 id）' },
+      name: str('新名稱（≤60 字）'),
+      forms: { type: 'array', items: { type: 'object', required: ['template_id'], properties: { template_id: str('評估表單的範本 ID'), name: str('顯示名稱（≤60 字；省略＝伺服器用範本名稱）') } }, description: '評估表單的**完整清單**（最多 20 張；要保留的舊表單也要列出）' },
+      add_forms: { type: 'array', items: { type: 'object', required: ['template_id'], properties: { template_id: str('評估表單的範本 ID'), name: str('顯示名稱（可省略）') } }, description: '在現有清單後面加入評估表單（與 forms 擇一）' },
+      remove_forms: { type: 'array', items: { type: 'string' }, description: '從現有清單拿掉的評估表單範本 ID（與 forms 擇一）' },
+      status_field: str('收案狀態的字典名稱（空字串＝清空）'),
+      manager_field: str('個管師的字典名稱（空字串＝清空）'),
+      case_no_field: str('收案編號的字典名稱（空字串＝清空）'),
+      list_fields: { type: 'array', items: { type: 'string' }, description: '清單欄位的完整清單（最多 3 個；空陣列＝清空）' },
+      confirm_token: str('第二次呼叫帶入') } },
+    async handler({ id, name, forms, add_forms, remove_forms, status_field, manager_field, case_no_field, list_fields, confirm_token }) {
+      const user = online.currentUser();
+      const base = online.baseUrl();
+      const wsId = caseId(id);
+      if (forms != null && (add_forms != null || remove_forms != null)) fail(E.INVALID_INPUT, 'forms 與 add_forms／remove_forms 擇一');
+      const cur = await online.call('GET', `api/v2/cases/workspaces/${wsId}`, {}, '讀取個管計畫');
+      const w = (cur && cur.workspace) || {};
+      if (w.role && w.role !== 'owner') fail(E.INVALID_INPUT, `只有主持人可以修改個管計畫（你的角色：${w.role}）`);
+      const before = { name: String(w.name || ''), intakeTemplateId: String(w.intakeTemplateId || ''),
+        forms: (Array.isArray(w.forms) ? w.forms : []).map(f => ({ templateId: String(f.templateId || ''), name: String(f.name || '') })),
+        statusField: String(w.statusField || ''), managerField: String(w.managerField || ''), caseNoField: String(w.caseNoField || ''),
+        listFields: Array.isArray(w.listFields) ? w.listFields.map(String) : [] };
+      let nextForms = before.forms.map(f => ({ template_id: f.templateId, name: f.name }));
+      if (forms != null) nextForms = forms;
+      if (remove_forms != null) { const drop = new Set((Array.isArray(remove_forms) ? remove_forms : []).map(v => String(v).trim())); nextForms = nextForms.filter(f => !drop.has(String(f.template_id))); }
+      if (add_forms != null) nextForms = nextForms.concat(Array.isArray(add_forms) ? add_forms : []);
+      const pick = (v, old) => (v === undefined || v === null ? old : v);
+      const body = caseBody({ name: pick(name, before.name), forms: nextForms, status_field: pick(status_field, before.statusField),
+        manager_field: pick(manager_field, before.managerField), case_no_field: pick(case_no_field, before.caseNoField), list_fields: pick(list_fields, before.listFields) });
+      body.intakeTemplateId = before.intakeTemplateId;
+      const changes = caseDiff(before, body);
+      if (!changes.length) fail(E.INVALID_INPUT, '沒有要修改的內容（與現值相同）');
+      const h = confirm.hashPayload({ action: 'case-workspace-update', base, user: user.userId, id: wsId, before, body });
+      if (!confirm_token) {
+        const plan = { action: '修改個管計畫', site: base, id: wsId, owner: user.userId, changes, after: body, notes: caseNotes(body) };
+        approve.offer('online_case_workspace_update', h, `修改個管計畫「${body.name}」（#${wsId}）`, plan);
+        return { plan, confirm_token: confirm.issue('online_case_workspace_update', h), next: '請把 plan 的 changes（改了哪些設定）給使用者確認，同意後帶同樣的參數與 confirm_token 再呼叫一次' };
+      }
+      confirm.verify('online_case_workspace_update', h, confirm_token);
+      const ok = await approve.awaitApproval('online_case_workspace_update', h);
+      if (ok.pending) return ok;
+      const r = await online.callRaw('PUT', `api/v2/cases/workspaces/${wsId}`, { body }, '修改個管計畫');
+      if (r.status !== 200) mapWriteError(r, '修改個管計畫');
+      const ws = caseView(r.json && r.json.workspace, base);
+      return { workspace: ws, changes, next: `已修改；請在 ${ws.open_url} 重新整理確認` };
+    }
   }
 ];
+
+// 個管計畫設定的本文（POST／PUT 共用；intakeTemplateId 由呼叫端補上）
+function caseBody({ name, forms, status_field, manager_field, case_no_field, list_fields }) {
+  const title = String(name || '').trim();
+  if (!title || title.length > 60) fail(E.INVALID_INPUT, 'name 必填，最多 60 字');
+  const seen = new Set();
+  const list = (Array.isArray(forms) ? forms : []).map(f => {
+    const id = checkId(f && f.template_id, 'forms[].template_id');
+    const label = String(f && f.name || '').trim();
+    if (label.length > 60) fail(E.INVALID_INPUT, `${id} 的 name 超過 60 字`);
+    return { templateId: id, name: label || id };
+  }).filter(f => { if (seen.has(f.templateId)) return false; seen.add(f.templateId); return true; });
+  if (list.length > 20) fail(E.LIMIT, `評估表單 ${list.length} 張超過上限 20`);
+  const field = (v, what) => { const s = String(v ?? '').trim(); if (s.length > 64 || s.includes(',')) fail(E.INVALID_INPUT, `${what} 必須是字典名稱（最多 64 字，不含逗號）`); return s; };
+  const fields = [...new Set((Array.isArray(list_fields) ? list_fields : []).map(v => field(v, 'list_fields[]')).filter(Boolean))];
+  if (fields.length > 3) fail(E.LIMIT, 'list_fields 最多 3 個');
+  return { name: title, intakeTemplateId: '', forms: list, statusField: field(status_field, 'status_field'), managerField: field(manager_field, 'manager_field'),
+    caseNoField: field(case_no_field, 'case_no_field'), listFields: fields };
+}
+
+function caseNotes(body) {
+  const notes = [];
+  if (!body.statusField) notes.push('沒有設定收案狀態欄位：清單不能依狀態篩選，總覽也分不出已結案');
+  if (!body.managerField) notes.push('沒有設定個管師欄位：非成員只看得到自己建立的收案紀錄');
+  if (!body.caseNoField) notes.push('沒有設定收案編號欄位：同一位病人的評估紀錄不會依收案區分，struNote 也不會自動帶入收案編號');
+  if (!body.forms.length) notes.push('沒有評估表單：個案頁只能開收案表單');
+  return notes;
+}
+
+// 改版前後的差異（給使用者看的 plan）
+function caseDiff(a, b) {
+  const out = [];
+  const show = v => (Array.isArray(v) ? (v.length ? v.join('、') : '（無）') : (v === '' ? '（無）' : v));
+  for (const [k, label] of [['name', '名稱'], ['statusField', '收案狀態欄位'], ['managerField', '個管師欄位'], ['caseNoField', '收案編號欄位']]) {
+    if (a[k] !== b[k]) out.push({ field: label, before: show(a[k]), after: show(b[k]) });
+  }
+  if (JSON.stringify(a.listFields) !== JSON.stringify(b.listFields)) out.push({ field: '清單欄位', before: show(a.listFields), after: show(b.listFields) });
+  const fa = new Map(a.forms.map(f => [f.templateId, f.name])), fb = new Map(b.forms.map(f => [f.templateId, f.name]));
+  for (const [tid, nm] of fb) {
+    if (!fa.has(tid)) out.push({ field: '評估表單', before: '（無）', after: `加入 ${nm === tid ? tid : `${nm}（${tid}）`}` });
+    else if (fa.get(tid) !== nm && nm !== tid) out.push({ field: '評估表單名稱', before: fa.get(tid), after: nm });
+  }
+  for (const [tid, nm] of fa) if (!fb.has(tid)) out.push({ field: '評估表單', before: `${nm}（${tid}）`, after: '拿掉（紀錄不刪除）' });
+  if (!out.length && JSON.stringify(a.forms.map(f => f.templateId)) !== JSON.stringify(b.forms.map(f => f.templateId))) out.push({ field: '評估表單順序', before: a.forms.map(f => f.name).join('、'), after: b.forms.map(f => f.name).join('、') });
+  return out;
+}
+
+// 個管計畫（api/v2/cases/workspaces）：編號檢查、struNote 的開啟網址、回應整理成 snake_case
+function caseId(v) { const n = Number(v); if (!Number.isInteger(n) || n < 1) fail(E.INVALID_INPUT, 'id 必須是正整數'); return n; }
+function caseUrl(base, id) { return `${String(base).replace(/\/+$/, '')}/note/?case${id === '' ? '' : `=${id}`}`; }
+function caseView(w, base) {
+  w = w || {};
+  return { id: w.id, name: String(w.name || ''), intake_template_id: String(w.intakeTemplateId || ''),
+    forms: (Array.isArray(w.forms) ? w.forms : []).map(f => ({ template_id: String(f.templateId || ''), name: String(f.name || '') })),
+    status_field: String(w.statusField || ''), manager_field: String(w.managerField || ''), case_no_field: String(w.caseNoField || ''),
+    list_fields: Array.isArray(w.listFields) ? w.listFields : [], owner_id: String(w.ownerId || ''), role: w.role || null, members: w.members ?? null,
+    review_due: !!w.reviewDue, open_url: caseUrl(base, w.id) };
+}
 
 // 讀字典的目前內容：先線上 GET api/v2/dictionaries（scope match，含 etag／level）；不在比對範圍內的（他科、他體系）以本機索引的名稱查 scope=all。
 // 都找不到時，單本退回本機索引（舊行為），批次則回 E_NOT_FOUND。回 dictcomment.fromItem 形狀（與 ids 同順序）。

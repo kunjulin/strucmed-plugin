@@ -524,6 +524,7 @@ qwen 系列模型（`qwen3627b`、`qwen332b` 與思考版）院方建議不採�
 | `/strucmed:tune-prompt` | 調校單一 LLM 按鈕的提示詞：依 PromptPatterns 改寫、formula_check、選用去識別化樣本試跑比較模型，再寫回 draft | `<draft_id> <itemid> [模型別名]` |
 | `/strucmed:dictionary-assist` | 欄位字典助手：為欄位、計算式、巨集、LLM prompt 找合適的字典並給引用方式；為新字典寫完整補述（表單功能、使用情境、交換引用）；解析既有表單、補齊它用到的字典補述 | `find <draft_id> <itemid>`／`csv <draft_id>`／`annotate <template_id\|.htm\|draft_id>` |
 | `/strucmed:publish-form` | 定稿 G2 的執行段：經 API v2 上架（新建或 If-Match 更新），字典先建後綁；create-form、edit-form 內嵌，也可單獨對既有 draft 使用；線上未設定時改走 `.htm` 匯入 | `<draft_id> [--folder usr\|sub\|dpt] [--update <templateID>]` |
+| `/strucmed:build-case-app` | 個案管理 APP：收案表單＋評估表單（各走 create-form）→ 建立或改版個管計畫（兩段式）→ struNote `note/?case=<編號>` 與站台測試清單；樣式與 OPAT 範例在 `references/CaseAppPatterns.md` | `<個管需求> \| 改版 <個管計畫編號>` |
 | `/strucmed:build-form-app` | B1 執行條件檢核清單；B2 表單 APP 產生（G4；H0 本機 Docker／H1 既有 struNote／H2 站台 `/apps/`） | `<範本 ID> [b1\|b2]` |
 | `/strucmed:report-issue` | 收集 workflow-log、版本與遮蔽後的錯誤，產生 issue 草稿（由你自己送出） | `[一句話描述問題]` |
 
@@ -651,7 +652,7 @@ G1、G3 編號已停用（舊文件與 CHANGELOG 裡的 G1～G3 指 3.8.0 以前
 }
 ```
 
-寫入線上的 tool（`online_template_create`／`update`、`online_dictionary_*`、`online_me_notes_set`）平常建議**不要**預先允許，讓閘門與提示都留著。
+寫入線上的 tool（`online_template_create`／`update`、`online_dictionary_*`、`online_me_notes_set`、`online_case_workspace_create`／`update`）平常建議**不要**預先允許，讓閘門與提示都留著。
 
 用 Claude Code 的 **auto mode** 時，權限分類器可能把上架的第一次呼叫（只產生計畫，不寫入）當成修改共用資源擋下。被擋下時在提示中允許即可；想先排除，可以只加這幾個：
 

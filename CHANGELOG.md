@@ -14,6 +14,63 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.27.0（MCP 2.29.0）— 2026-12-19：與 AI 共同製作個案管理 APP（build-case-app、改版個管計畫）
+
+尚未發佈。`online_case_workspace_update` 需要平台把 `PUT api/v2/cases/workspaces/{id}` 放進 strucmed-mcp 白名單（kunjulin/strucmed 2026-12-19 的 PR），站台未更新前回 403；其餘功能沿用已合併的平台 #349～#352。
+
+依據：OPAT（門診靜脈抗生素治療）測試計畫的實作經驗：收案表單與每日施打紀錄各走一次 create-form、再建立個管計畫；實測後平台補上收案編號自動帶入、評估表單名稱自動帶入、總覽與個案摘要。這一版把整套流程與樣式寫成 skill，並讓 Claude 可以改版既有個管計畫。
+
+**skill／規則**
+- 新增 `build-case-app`：前提檢查（站台開關、建立權限）→ 需求一次問完 → 收案表單與評估表單（各走 `create-form`／`publish-form`，需求附上個案管理的必要條件）→ 建立或改版個管計畫 → 交付開啟網址與站台測試清單。
+- 新增 `references/CaseAppPatterns.md`：需求訪談表、最小樣式、必要條件（收案狀態的結案用字、收案編號同一本字典且自動帶入、不放記錄者與時間欄位）、OPAT 完整範例（表單、提示詞樣式、個管計畫設定）、站台測試清單、改版。
+- `references/AppBuildWorkflow.md`「個案管理」：收案編號改為 struNote 自動帶入、`forms[].name` 可省略、總覽與個案摘要、資料存放（local／shared）、update tool。
+- `build-form-app` 3a 與 `strucmed-form` 分流表改指向 `build-case-app`。
+
+**MCP**
+- 新增 `online_case_workspace_update`（兩段式＋瀏覽器確認頁）：只傳要改的參數（`add_forms`／`remove_forms` 或完整 `forms`、欄位、名稱），工具先讀現值、整份送出；plan 列出 `changes` 差異；限主持人，收案表單不可更換；確認後現值被改過時 `E_CONFIRM_MISMATCH`。
+- `online_case_workspace_create`：plan 多提醒沒設收案狀態欄位；`forms[].name` 說明改為「省略＝伺服器用範本名稱」；`case_no_field` 說明改為 struNote 自動帶入。
+
+**測試**：`online.test.mjs` 加改版（合併現值、差異、移除、沒有差異、參數衝突、非主持人、確認後被改動）。
+
+---
+
+## 3.26.0（MCP 2.28.0）— 2026-12-19：struNote 個案管理的個管計畫
+
+尚未發佈。對應的平台功能（`api/v2/cases`、struNote `?case`，kunjulin/strucmed#349）尚未合併、尚未部署。
+
+依據：個管師需要跨病人的個案清單與收案後的追蹤評估。平台在 struNote 加了個案管理模式；plugin 這一版讓 Claude 可以查看與建立「個管計畫」的設定，其餘（個案清單、成員、病人紀錄）留在 struNote。
+
+**MCP**
+- 新增 `online_case_workspaces`（唯讀）：列出登入者是主持人或成員的個管計畫，帶 `id` 讀單一個；回 `can_create` 與 struNote 的開啟網址 `open_url`。
+- 新增 `online_case_workspace_create`（兩段式＋瀏覽器確認頁）：收案表單、評估表單（≤20）、收案狀態／個管師／收案編號欄位、清單欄位（≤3）；主持人＝登入者。plan 會提醒沒設個管師或收案編號欄位的影響。
+- 個案清單、成員名單、病人紀錄沒有 tool：平台對 strucmed-mcp 的 token 回 403。
+
+**skill／規則**
+- `build-form-app` 多一條「個案管理（個管計畫）」路徑（3a）；`references/AppBuildWorkflow.md` 加「個案管理」一節（設定對照、表單設計提醒、可見範圍）。
+- `rules/AGENTS.md`、README：`online_case_workspace_create` 列入有瀏覽器確認頁的寫入 tool。
+
+**測試**：`online.test.mjs` 加個管計畫的讀取、兩段式建立、輸入檢查與站台未開啟。
+
+---
+
+## 3.25.0（MCP 2.27.0）— 2026-12-16：巨集步驟 AIRESULT（病人最近一次 AI 推論結果）
+
+尚未發佈。對應的平台功能（`TempHtml.js` 20261216c、`api/v2/runtime/query/ai-result`，kunjulin/strucmed#344）已合併。
+
+依據：HIS 端需要在表單裡帶回病人最近一次 AI 推論結果（醫科 LatestAIResult），再交給 LLM 摘要。平台新增巨集步驟 `AIRESULT(id)`，plugin 這一版讓 `formula_check`／`form_build`／`form_validate` 認得並檢查它。
+
+**MCP**
+- `formula_check`／巨集白名單：認得 `AIRESULT(id)`。只能是巨集步驟（計算式 `E_MACRO_STEP_POSITION`，大小寫不對 `E_MACRO_STEP_CASE`）；只有一個參數、不能指定病歷號（`E_MACRO_SYNTAX`）；目標直接寫 itemid 數字（`A12` 是 `E_MACRO_TARGET_REF`），可用 textarea／textbox／label；`AIRESULT("")` 回 `W_AIRESULT_NO_TARGET`（後續步驟讀不到結果）；一律回 `W_AIRESULT_NEEDS_DEPLOY`（需要平台 20261216c 與站台設定 `V2:AiResult:Url`，舊站 `/go/` 不支援；`.strucmed/policy.json` 設 `"runtime_ai_result": true` 關閉）。
+- `form_build`：`{C3}` 在 `AIRESULT` 的目標位置換成數字；目標算進參照（刪除會被擋）。
+- `form_validate`：非病人表單用 `AIRESULT` 是 `E_NOPATIENT_AIRESULT`；有 `AIRESULT` 時回 `W_AIRESULT_DATAFLOW`（以病歷號向醫科取回 AI 推論結果，結果是 AI 產生的參考資訊），並列進 manifest「AI 資料流」；`W_AI_DATAFLOW` 只計算送 LLM／語音服務的步驟。
+- 測試：新增 `test/airesult.test.mjs`（4 項）。
+
+**Skill 與文件**
+- `FormulaMacroRules.md`：寫入目標與步驟指令清單加 `AIRESULT`，新增語法與陷阱，交付告知加 `W_AIRESULT_NEEDS_DEPLOY`、`W_AIRESULT_DATAFLOW`。
+- `MacroRecipes.md`：新增 R14「帶回病人最近一次 AI 推論結果」（`AIRESULT` → `LLMQUERY` 摘要）。
+
+---
+
 ## 3.24.0（MCP 2.26.0）— 2026-12-12：區塊放進頁籤、左右並排、文字預覽（mount／layout／TEXTPREVIEW）
 
 2026-12-13 發佈（strucmed-plugin `v3.24.0`）。對應的平台功能（`TempHtml.js` 20261212）已合併，並已部署到院內站台。

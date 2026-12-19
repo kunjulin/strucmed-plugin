@@ -449,7 +449,7 @@ function countRepeats(list) {
 const PH_ONE = /^\{#?([A-Za-z][A-Za-z0-9_]*)\}$/;
 const PH_ANY = /\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/g;
 // 巨集裡「寫入目標」的位置（第一個參數）：`{C3}` 一律換成 `3`，不是 `A3`（scriptlint 對 `A3` 回 E_MACRO_TARGET_REF）
-const PH_TARGET = /\b(LLMQUERY|LLMvision|LLMATTACH|VOICETOTEXT|MACRO|TEXTPREVIEW|SETVALUEBYID|SETDICTATIONBYID)\s*\(\s*\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/gi;
+const PH_TARGET = /\b(LLMQUERY|LLMvision|LLMATTACH|VOICETOTEXT|MACRO|TEXTPREVIEW|AIRESULT|SETVALUEBYID|SETDICTATIONBYID)\s*\(\s*\{(#?)([A-Za-z][A-Za-z0-9_]*)\}/gi;
 const REF_NUM = ['reference', 'action_id', 'fur_action_id'];   // 整個值就是一個 itemid
 const REF_TEXT = ['formula', 'hisquery', 'action_script'];     // 字串內可有多個占位符
 function resolveRefs(obj, map, where, objKeys) {

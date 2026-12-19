@@ -3,7 +3,7 @@
 // finding：{ code, level:'error'|'warn', message }。level=error 的項目由 validate 依「是否本次新增／修改」
 // 決定要當 error 還是 warning（原表單既有）；level=warn 一律是 warning。
 import { check } from './calx.mjs';
-import { classify, STEP, FORMULA_REPLACED, LLM_MODELS, LLM_ALIASES, LLM_REMOVED, VISION_MODELS, ASR_PROVIDERS, ASR_REMOVED, ATTACH_MODELS, GATEWAY_ONLY_MODELS, GATEWAY_MODEL_MAX_BYTES, LLM_SUNSET, sunsetModel, sunsetPassed, ATTACH_KINDS, ATTACH_KIND_LABELS } from './calx-catalog.mjs';
+import { classify, STEP, AIRESULT_RUNTIME_VER, FORMULA_REPLACED, LLM_MODELS, LLM_ALIASES, LLM_REMOVED, VISION_MODELS, ASR_PROVIDERS, ASR_REMOVED, ATTACH_MODELS, GATEWAY_ONLY_MODELS, GATEWAY_MODEL_MAX_BYTES, LLM_SUNSET, sunsetModel, sunsetPassed, ATTACH_KINDS, ATTACH_KIND_LABELS } from './calx-catalog.mjs';
 import { checkAlias, gatewayModelFor } from './policy.mjs';
 import { checkUrl, launchBridge, BRIDGE_PAGE } from './embed.mjs';
 import { enabled } from './flags.mjs';
@@ -546,6 +546,26 @@ export function lintMacro(script, ctx = {}) {
         else if (mode.toLowerCase() !== 'auto') out.push(err('E_TEXTPREVIEW_MODE', `${no} TEXTPREVIEW 的第二個參數只能是 "auto"（欄位變動時自動更新）或省略，「${mode.slice(0, 20)}」無效`));
       }
       if (!(ctx.policy && ctx.policy.runtime_area_layout)) out.push(warn('W_TEXTPREVIEW_NEEDS_DEPLOY', `${no} TEXTPREVIEW 需要平台 TempHtml.js 20261212 以上：舊版 runtime 把它當一般運算式，按鈕顯示 #NAME?、預覽欄位維持空白（不影響其他欄位與存檔）；HIS 端部署後可在 .strucmed/policy.json 設 "runtime_area_layout": true 關閉此警告`));
+      steps.push({ step: i + 1, kind });
+      return;
+    }
+    if (kind === 'AIRESULT') {
+      // 平台 TempHtml.js 20261216c（kunjulin/strucmed#344）：AIRESULT(id)。runtime 以 Calx 求值 id，結果以 SetValueByID 寫入；
+      // 後續步驟以 A<id> 讀取。id 空字串＝不寫欄位（步驟的回傳值不會進下一步的運算式）。只查網址上的病人（不能帶病歷號），非病人表單不查詢
+      const open = step.indexOf('('), close = step.lastIndexOf(')');
+      if (open < 0 || close < open) { out.push(err('E_MACRO_SYNTAX', `${no} AIRESULT 缺少括號`)); return; }
+      if (step.slice(close + 1).trim()) out.push(err('E_MACRO_TRAILING', `${no} AIRESULT(...) 之後的「${step.slice(close + 1).trim().slice(0, 20)}」會被忽略`));
+      const params = splitParams(step.substring(open + 1, close), `${no} AIRESULT`);
+      if (!params) return;
+      if (params.length !== 1 || !params[0].trim()) { out.push(err('E_MACRO_SYNTAX', `${no} AIRESULT 必須寫成 AIRESULT(id) 或 AIRESULT("")（只查網址上的病人，不能指定病歷號）`)); return; }
+      let target = null;
+      if (strLiteral(params[0]) === '') out.push(warn('W_AIRESULT_NO_TARGET', `${no} AIRESULT("") 只查詢、不寫欄位：runtime 不會把結果交給下一步的運算式，後續步驟讀不到；請寫目標欄位 id，下一步以 A<id> 讀取`));
+      else {
+        target = checkTarget(params[0], ctx, out, 'AIRESULT', { want: ['textarea', 'textbox', 'label'] });
+        if (target && target !== '0') targets.push(target);
+      }
+      ai.push({ step: i + 1, kind, target, provider: '醫科 LatestAIResult（經 strucmed 伺服器轉送；送出網址上的病歷號、使用者與科部）', inputs: [], sources: ['病人最近一次 AI 推論結果（AI 產生的參考資訊）'] });
+      if (!(ctx.policy && ctx.policy.runtime_ai_result)) out.push(warn('W_AIRESULT_NEEDS_DEPLOY', `${no} AIRESULT 需要平台 TempHtml.js ${AIRESULT_RUNTIME_VER} 以上，而且站台設定了 V2:AiResult:Url：舊版 runtime 把它當一般運算式（按鈕顯示 #NAME?、之後的步驟不執行）；舊站 /go/ 不支援。HIS 端部署並設定後可在 .strucmed/policy.json 設 "runtime_ai_result": true 關閉此警告`));
       steps.push({ step: i + 1, kind });
       return;
     }

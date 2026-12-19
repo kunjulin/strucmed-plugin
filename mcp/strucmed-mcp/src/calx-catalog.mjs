@@ -77,7 +77,10 @@ export const BUILTIN_POLICY = {
 // 巨集步驟指令（區分大小寫的前綴）
 // LLMATTACH(id, prompt[, model[, 容器id…]])：附件容器的影像與文件文字連同提示詞送給 LLM；ATTACHTRANSCRIBE(容器id…)：容器內的音檔轉逐字稿（flag attachBox；平台 web/js/TempHtml.js calcSetval）
 // TEXTPREVIEW(id[, "auto"])：把目前的報告文字（GetText0）寫進段落輸入框 id，該輸入框本身不進報告文字；"auto"＝欄位變動時自動更新（平台 TempHtml.js 20261212）
-export const STEP = { LLMQUERY: 'ai', LLMvision: 'ai', LLMATTACH: 'ai', ATTACHTRANSCRIBE: 'ai', MACRO: 'write', VOICETOTEXT: 'ai', TEXTPREVIEW: 'write' };
+// AIRESULT(id)：病人最近一次 AI 推論結果（醫科 LatestAIResult，經 strucmed api/v2/runtime/query/ai-result）填進 id（後續步驟以 A<id> 讀取；平台 TempHtml.js 20261216c，kunjulin/strucmed#344）
+export const STEP = { LLMQUERY: 'ai', LLMvision: 'ai', LLMATTACH: 'ai', ATTACHTRANSCRIBE: 'ai', MACRO: 'write', VOICETOTEXT: 'ai', TEXTPREVIEW: 'write', AIRESULT: 'lookup' };
+// AIRESULT 需要的平台版本（TempHtml.js）
+export const AIRESULT_RUNTIME_VER = '20261216c';
 
 // runtime 載入計算式前，含下列字串（區分大小寫，連字串內也算）的 formula 會被整個換成錯誤訊息
 // （平台 web/js/TempHtml.js:4372-4383）

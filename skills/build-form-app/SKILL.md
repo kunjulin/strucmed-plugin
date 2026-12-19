@@ -53,6 +53,11 @@ allowed-tools: Read, Write, Edit, AskUserQuestion, Task, Bash(node *), Bash(npm 
 1. **主機位置**先問一次：H0 本機 Docker（預設）、H1 既有 struNote（只把範本加進清單）、H2 站台 `/strucmed/apps/<slug>/`。
 2. **前提**：範本已上架（`online_template_get`）；`online_features` 看登入者是否在 HIS 端存檔白名單；有 `FMAPI_BASE_URL` 時 `fmapi_status` 看站台健康。
 3. **H1**：`online_me_notes_get` → `online_me_notes_set`（`add`，兩段式，plan 就是閘門；第二次呼叫要使用者在瀏覽器確認頁按「確認寫入」）→ 告知在平板開 `/strucmed/note/`。
+3a. **個案管理（個管計畫）**：使用者要「個案管理」「收案後追蹤」「個管師看自己的個案」時：不產生 app，改載入 **`build-case-app`**（需求、收案與評估表單、建立或改版個管計畫、站台測試清單都在那裡）。下面是表單已經上架、只差建立設定時的最短路徑（`references/AppBuildWorkflow.md`「個案管理」）：
+   - 前提：收案表單與每張評估表單都已上架，而且是病人表單（`no_patient` 不行）；站台開了 `V2:Cases:Enabled`，登入者可以建立（`online_case_workspaces` 的 `can_create`）。沒開或不能建立時說明要請站台管理者設定，不要繼續。
+   - `online_case_workspaces`（看有沒有現成的）→ `online_case_workspace_create`（兩段式，plan 就是閘門；第二次呼叫要使用者在瀏覽器確認頁按「確認寫入」）→ 告知開 `open_url`（`/strucmed/note/?case=<編號>`），由主持人在「成員」頁加入成員。
+   - 欄位名稱（`status_field`、`manager_field`、`case_no_field`、`list_fields`）用 `form_fields` 或 `online_template_get` 查到的字典名稱，不要憑記憶；個管師欄位的值必須是工號。
+   - 個案清單、成員名單、病人紀錄沒有 tool：請使用者在 struNote 操作，不要嘗試用其他方式讀取。
 3b. **非病人表單**（前提檢查時 `form_validate` 回 `no_patient: true`；`references/AppBuildWorkflow.md` §2b）：
    - 先看 `online_features` 的 `runtime.no_patient`：`supported: false` → 這個站台目前不能用非病人表單（列出 `reason`），不要加進清單或產生 APP，請使用者等站台更新；沒有登入時寫「站台是否支援尚未確認」。
    - **建議 H1（既有 struNote）**：struNote 會依清單的 `noPatient` 標示、不要求病歷號。H0／H2 產生的 APP 目前沿用同一個病歷號欄位（範本 `templates/form-app/` 尚未依 `noPatient` 免填），開表單前仍要在欄位填值；平台會忽略這個值，但**不要輸入真實病歷號**。使用者仍要 H0／H2 時把這一點寫進計畫與交付。
