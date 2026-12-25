@@ -29,7 +29,7 @@
 
 ## 3. 配方
 
-模型：配方一律用 `nemotron35`（整理、摘要、擷取、長文件）與 `tnemotron35`（推理；固定格式 `tnemotron35-low`）。**前提是站台經院內 LlmGateway**（`W_LLM_MODEL_GATEWAY_ONLY`；沒有 Gateway 時 `LLMQUERY` 不送出），計畫的 AI 資料流要寫明。qwen 系列是落日模型（2027-01-01 下架，院方建議不採用），不得寫進新的或改到的巨集（`E_LLM_MODEL_SUNSET`，`ModelWhitelist.md` §5）。院外站台忽略模型代號，改用使用者選的院外模型（`ModelWhitelist.md` §6）。
+模型：配方一律用 `nemotron35`（整理、摘要、擷取、長文件）與 `tnemotron35`（推理；固定格式 `tnemotron35-low`）。**前提是站台經院內 LlmGateway**（`W_LLM_MODEL_GATEWAY_ONLY`；沒有 Gateway 時不送出），計畫的 AI 資料流要寫明。沒寫模型時用預設 `gemma4_31b`（同樣只經 Gateway）。停用模型：Qwen 系列、`llama3.1:8b`、`gemma3`、`gemma3_12b`，醫科 2026-12-27 停止服務，不得寫進新的或改到的巨集（`E_LLM_MODEL_SUNSET`，`ModelWhitelist.md` §5）。院外站台忽略模型代號，改用使用者選的院外模型（`ModelWhitelist.md` §6）。
 
 每個配方：觸發 → 步驟 → 需要的控制項 → 注意。`<id>` 一律以計畫的 `C*` 表示，建置後由 builder 換成 itemid：步驟第一個參數的 `<C_out>` 是**寫入目標，換成數字**（`form_build` 寫 `{C_out}` 會自動換成數字）；`A<C_src>` 是讀取欄位內容，換成 `A<itemid>`（`form_build` 寫 `{C_src}`）。
 
@@ -57,10 +57,10 @@
 - 控制項：`C_desc` textarea（LLMvision 目標**必須是 textarea**）、`C_out` textarea。
 - 步驟：
   ```
-  LLMvision(<C_desc>, "只描述影像內容，表格逐列轉錄，看不清用 ? 代替，不要推測，不要下診斷", "gemma3_12b"),
+  LLMvision(<C_desc>, "只描述影像內容，表格逐列轉錄，看不清用 ? 代替，不要推測，不要下診斷", "gemma4_31b"),
   LLMQUERY(<C_out>, IF(LEN(A<C_desc>) < 10, "not available", CONCATENATE("…整理成格式…", A<C_desc>)), "nemotron35")
   ```
-- 注意：LLMvision 只有 `gemma3`、`gemma3_12b`（預設）、`medgemma`、`nemotron35` 能看圖，其餘會編造；一次看多張影像、讀影像上的文字建議 `nemotron35`（只經 Gateway，沒有 Gateway 時改用預設 `gemma3:12b`）；沒有第二步時 lint 出 `W_VISION_NO_FOLLOWUP`（只要描述可忽略）。
+- 注意：LLMvision 只能用 `gemma4_31b`（預設）、`nemotron35`、`medgemma`，其餘名稱會改用預設；一次請求上限 8 MiB 而且不縮圖，原始檔約 6 MB 以上的影像會被拒絕；一次看多張影像、讀影像上的文字建議 `nemotron35`（`gemma4_31b`、`nemotron35` 都只經 Gateway，沒有 Gateway 時不送出，只剩 `medgemma` 能用）；沒有第二步時 lint 出 `W_VISION_NO_FOLLOWUP`（只要描述可忽略）。
 
 ### R4 口述 → 紀錄（VOICETOTEXT → LLMQUERY）
 - 觸發：按鈕「口述」；按下即錄音，結束後寫入逐字稿欄位再接 LLM。
@@ -134,7 +134,7 @@
 - 參數：`LLMATTACH(回覆寫入的 id, 提示詞, "模型", "容器id")`。
   - 回覆寫入：`textarea`／`textbox`／`label`，回覆串流寫入。
   - 提示詞：Calx 運算式，可以用 `CONCAT` 接欄位（`A<n>`）；容器內文件的文字與逐字稿會自動附在提示詞後面，不必自己接 `ATTACHTEXT`。
-  - 模型：`""`＝預設（gemma3:12b）；內建代號 `gemma3`、`gemma3_12b`、`medgemma`、`nemotron35` 與 LLMvision 相同，另有 `tnemotron35`、`tgemma4_31b`（思考）；`nemotron35`／`tnemotron35`、`gemma4_31b`／`tgemma4_31b` 只經 Gateway（`W_LLM_MODEL_GATEWAY_ONLY`），一次請求上限 8 MiB，影像多或 PDF 頁面影像多時調低 `attachmax`／`attachpages`。**其他名稱不會被改成預設**：經 LlmGateway 時原樣當模型 id 送出，所以新模型直接寫 `llmgateway_models` 查到的 id（大小寫要完全相同；`W_LLM_MODEL_PASSTHROUGH`，白名單裡沒有時 `E_LLM_MODEL_NOT_ON_GATEWAY`）。院外站台不看這個參數，用使用者在「LLM 服務設定」選的模型。
+  - 模型：`""`＝預設 `gemma4_31b`；內建代號 `gemma4_31b`、`nemotron35`、`medgemma` 與 LLMvision 相同，另有 `tnemotron35`、`tgemma4_31b`（思考）；`nemotron35`／`tnemotron35`、`gemma4_31b`／`tgemma4_31b` 只經 Gateway（`W_LLM_MODEL_GATEWAY_ONLY`），一次請求上限 8 MiB，影像多或 PDF 頁面影像多時調低 `attachmax`／`attachpages`。停用的名稱（`gemma3`、`gemma3_12b`、qwen…）不可新用。**其他名稱不會被改成預設**：經 LlmGateway 時原樣當模型 id 送出，所以新模型直接寫 `llmgateway_models` 查到的 id（大小寫要完全相同；`W_LLM_MODEL_PASSTHROUGH`，白名單裡沒有時 `E_LLM_MODEL_NOT_ON_GATEWAY`）。院外站台不看這個參數，用使用者在「LLM 服務設定」選的模型。
   - 容器 id：直接寫 itemid 數字，多個寫 `"2,5"`；省略＝表單上所有容器。不能寫 `A2`（`E_ATTACH_SOURCE`）。
 - 容器會送影像而模型沒有視覺能力時 `E_LLM_MODEL_NO_VISION`；容器只收 Excel／CSV、文字、音檔時文字模型也能用（只提醒）。
 - 音檔：`LLMATTACH` 送出前會自動把還沒轉寫的音檔轉成逐字稿。要讓使用者先看、先改逐字稿，就另放一顆按鈕 `ATTACHTRANSCRIBE(<C_box>)`（使用者也可以按卡片上的「轉逐字稿」）。

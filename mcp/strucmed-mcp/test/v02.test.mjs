@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { check } from '../src/calx.mjs';
 import { BUILTIN } from '../src/calx-catalog.mjs';
 import { lintFormula, lintMacro, lintHisQuery, lintPrompt, platformSplit, legacySplit } from '../src/scriptlint.mjs';
+import { validateDraft } from '../src/validate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const codes = r => r.findings.map(f => f.code);
@@ -96,11 +97,18 @@ test('macro lint: step splitting, step commands, models, targets', () => {
   assert.ok(codes(lintMacro('LLMQUERY(1, "x", "tgemma4_31b")', { ...ctx, policy: { gateway_models: [{ id: 'Nemotron-3.5-Super-VL' }] } })).includes('E_LLM_MODEL_NOT_ON_GATEWAY'), '金鑰沒有 Gemma-4-31b');
   assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "tgemma4_31b-low")', { ...ctx, policy: { gateway_models: [{ id: 'Gemma-4-31b', status: '' }] } })), ['W_LLM_MODEL_GATEWAY_ONLY']);
   assert.ok(codes(lintMacro('LLMQUERY(1, "x", tw)', ctx)).includes('E_LLM_MODEL_UNQUOTED'));
-  assert.ok(codes(lintMacro('LLMQUERY(1, "x", "70b")', ctx)).includes('W_LLM_MODEL_ALIAS'));
+  // 沒有指定模型（省略、空字串）：說明平台預設是 gemma4_31b、只經 Gateway；白名單沒有它就是錯誤
+  for (const s of ['LLMQUERY(1, "x")', 'LLMQUERY(1, "x", "")', 'LLMvision(1, "看圖")']) {
+    const f = lintMacro(s, ctx).findings.filter(x => x.code !== 'W_VISION_NO_FOLLOWUP');
+    assert.deepEqual(f.map(x => x.code), ['W_LLM_MODEL_DEFAULT'], s);
+    assert.match(f[0].message, /平台預設是 gemma4_31b（Gemma-4-31b.*只經院內 LlmGateway/, s);
+  }
+  assert.ok(codes(lintMacro('LLMQUERY(1, "x")', { ...ctx, policy: { gateway_models: [{ id: 'Nemotron-3.5-Super-VL' }] } })).includes('E_LLM_MODEL_NOT_ON_GATEWAY'));
+  assert.ok(!codes(lintMacro('LLMQUERY(1, "x", "")', { ...ctx, policy: { llm_models: ['gemma4_31b'] } })).includes('E_LLM_MODEL_POLICY'), '允許 gemma4_31b 就允許預設');
   assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", A2)', ctx)), ['W_LLM_MODEL_GATEWAY_ONLY'], '模型取自欄位預設值 nemotron35');
   assert.ok(codes(lintMacro('LLMQUERY(1, "x", A4)', ctx)).includes('E_LLM_MODEL_UNKNOWN'), '欄位預設值 gpt4 不在清單');
   assert.ok(codes(lintMacro('LLMQUERY(1, "x", "tw")', { ...ctx, policy: { llm_models: ['', 'nemotron35'] } })).includes('E_LLM_MODEL_POLICY'));
-  assert.ok(codes(lintMacro('LLMvision(2, "看圖", "gemma3")', ctx)).includes('E_MACRO_TARGET_TYPE'), 'LLMvision 只能寫入 textarea');
+  assert.ok(codes(lintMacro('LLMvision(2, "看圖", "medgemma")', ctx)).includes('E_MACRO_TARGET_TYPE'), 'LLMvision 只能寫入 textarea');
   assert.ok(codes(lintMacro('LLMvision(1, "看圖", "tw")', ctx)).includes('E_LLM_MODEL_UNKNOWN'), 'tw 不是影像模型');
   // Nemotron 3.5 Super VL（平台 20261124，只經 LlmGateway）：認得代號、提醒只經 Gateway
   for (const m of ['nemotron35', 'tnemotron35', 'tnemotron35-low', 'tnemotron35-medium', 'tnemotron35-high']) {
@@ -110,7 +118,7 @@ test('macro lint: step splitting, step commands, models, targets', () => {
   assert.ok(codes(lintMacro('LLMvision(1, "看圖", "tnemotron35")', ctx)).includes('E_LLM_MODEL_UNKNOWN'), 'LLMvision 沒有思考版');
   const gwNemo = [{ id: 'Nemotron-3.5-Super-VL', status: 'active', vision: true }];
   assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "tnemotron35")', { ...ctx, policy: { gateway_models: gwNemo } })), ['W_LLM_MODEL_GATEWAY_ONLY']);
-  assert.ok(codes(lintMacro('LLMvision(1, "看圖", "nemotron35")', { ...ctx, policy: { gateway_models: [{ id: 'gemma3:12b' }] } })).includes('E_LLM_MODEL_NOT_ON_GATEWAY'));
+  assert.ok(codes(lintMacro('LLMvision(1, "看圖", "nemotron35")', { ...ctx, policy: { gateway_models: [{ id: 'Gemma-4-31b' }] } })).includes('E_LLM_MODEL_NOT_ON_GATEWAY'));
   assert.ok(codes(lintMacro('VOICETOTEXT(1, "GOOGLE")', ctx)).includes('E_ASR_PROVIDER'));
   assert.deepEqual(codes(lintMacro("VOICETOTEXT(1, 'ASUS')", ctx)), []);
   // 院內 QWEN 語音服務 2026-10 底下架：不再接受，訊息說明原因與替代
@@ -122,12 +130,12 @@ test('macro lint: step splitting, step commands, models, targets', () => {
   assert.ok(codes(lintMacro('HISQUERY("3,Procedure.InName(P.Q).AddParameter(A=1,B=2).GetValueByName(X)")', ctx)).includes('E_HISQUERY_PAIR'));
   assert.ok(codes(lintMacro('OPENURL("https://example.org")', ctx)).includes('E_FORBIDDEN_FUNCTION'));
   assert.ok(codes(lintMacro('"SETVALUEBYID(3, 1)"', ctx)).includes('W_MACRO_QUOTED_STEP'));
-  assert.deepEqual(codes(lintPrompt('IF(LEN(A1) < 10, "not available", CONCATENATE("只根據下列紀錄摘要，只提供答案：", A1))', ctx)), []);
+  assert.deepEqual(codes(lintPrompt('IF(LEN(A1) < 10, "not available", CONCATENATE("只根據下列紀錄摘要，只提供答案：", A1))', ctx)), ['W_LLM_MODEL_DEFAULT']);
   // prompt 設計檢查（PromptPatterns.md §5）：只對帶入資料的 prompt 檢查，兩條都是警告
   const bare = lintPrompt('CONCATENATE("請摘要：", A1)', ctx);
-  assert.deepEqual(codes(bare).sort(), ['W_PROMPT_NO_GUARD', 'W_PROMPT_NO_SCOPE']);
+  assert.deepEqual(codes(bare).sort(), ['W_LLM_MODEL_DEFAULT', 'W_PROMPT_NO_GUARD', 'W_PROMPT_NO_SCOPE']);
   assert.ok(bare.findings.every(f => f.level === 'warn'));
-  assert.deepEqual(codes(lintPrompt('"Please explain metabolic syndrome"', ctx)), [], '純問答不檢查');
+  assert.deepEqual(codes(lintPrompt('"Please explain metabolic syndrome"', ctx)), ['W_LLM_MODEL_DEFAULT'], '純問答不檢查 prompt 設計；LLM 控制項一律說明預設模型');
   const gwOnly = ['W_LLM_MODEL_GATEWAY_ONLY'];
   assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "nemotron35")', ctx)), gwOnly, '沒有欄位參照不檢查');
   assert.deepEqual(codes(lintMacro('LLMQUERY(1, IF(LEN(A3) < 10, "not available", CONCATENATE("Only based on the records below, answer only: ", A3)), "nemotron35")', ctx)), gwOnly);
@@ -136,8 +144,8 @@ test('macro lint: step splitting, step commands, models, targets', () => {
   assert.ok(codes(lintMacro('LLMQUERY(1, IF(LEN(A3) < 10, "x", CONCATENATE("摘要：", A3)), "nemotron35")', ctx)).includes('W_PROMPT_NO_SCOPE'));
   assert.ok(codes(lintMacro('LLMQUERY(1, CONCATENATE("摘要：", GETTEXT()), "nemotron35")', ctx)).includes('W_PROMPT_NO_GUARD'), 'GETTEXT 也算帶入資料');
   // LLMvision 之後沒有 LLMQUERY 接力
-  assert.ok(codes(lintMacro('LLMvision(1, "只描述影像所見", "gemma3_12b")', ctx)).includes('W_VISION_NO_FOLLOWUP'));
-  assert.ok(!codes(lintMacro('LLMvision(1, "只描述影像所見", "gemma3_12b"), LLMQUERY(1, IF(LEN(A1) < 10, "not available", CONCATENATE("只根據下列描述整理，只提供答案：", A1)), "nemotron35")', ctx)).includes('W_VISION_NO_FOLLOWUP'));
+  assert.ok(codes(lintMacro('LLMvision(1, "只描述影像所見", "gemma4_31b")', ctx)).includes('W_VISION_NO_FOLLOWUP'));
+  assert.ok(!codes(lintMacro('LLMvision(1, "只描述影像所見", "gemma4_31b"), LLMQUERY(1, IF(LEN(A1) < 10, "not available", CONCATENATE("只根據下列描述整理，只提供答案：", A1)), "nemotron35")', ctx)).includes('W_VISION_NO_FOLLOWUP'));
   // AI 資料流要列出整份報告與識別資料，不能只列 A<n>
   const bulk = lintMacro('LLMQUERY(1, CONCATENATE("摘要：", A3, GETTEXT()), "nemotron35")', ctx);
   assert.deepEqual(bulk.ai[0].inputs, ['3']);
@@ -373,7 +381,7 @@ test('pending dictionaries: binding an existing id, unbinding, or removing the c
 // 巨集步驟與參數切分看引號：與平台 extractPiplineSteps 20261124b 相同（kunjulin/strucmed#264 的 tests/web-js/macro-args.test.mjs 同一組例子）
 test('macro split: quotes protect commas and parentheses, same as the platform runtime', () => {
   const split = s => platformSplit(s).steps;
-  assert.deepEqual(split('21, "read the numbers, and (if any) summarize", "gemma3_12b"'), ['21', '"read the numbers, and (if any) summarize"', '"gemma3_12b"']);
+  assert.deepEqual(split('21, "read the numbers, and (if any) summarize", "gemma4_31b"'), ['21', '"read the numbers, and (if any) summarize"', '"gemma4_31b"']);
   assert.deepEqual(split("6, 'a, b', 'm'"), ['6', "'a, b'", "'m'"]);
   assert.deepEqual(split('"LLMQUERY(6, "x", "m")", "MACRO(7, 1)"'), ['"LLMQUERY(6, "x", "m")"', '"MACRO(7, 1)"'], '舊式以引號包住的步驟照樣切成兩步');
   assert.deepEqual(split(`"LLMQUERY(6, 'x, y', A2)", "MACRO(7, 1)"`), [`"LLMQUERY(6, 'x, y', A2)"`, '"MACRO(7, 1)"'], '舊式步驟內的單引號字串可以有逗號');
@@ -397,18 +405,18 @@ test('macro lint: prompts may contain commas and parentheses inside quotes', () 
   const codes = r => r.findings.map(f => f.code).filter(c => !/^W_PROMPT_|^W_VISION_NO_FOLLOWUP$|^W_LLM_MODEL_GATEWAY_ONLY$/.test(c));
 
   // 使用者回報的案例：原本回 E_FORMULA_SYNTAX（第 2 個參數字串沒有結束的引號）
-  const vision = lintMacro('LLMvision(21, "a, b", "gemma3_12b"), LLMQUERY(6, CONCATENATE("整理, 摘要：", A21), "nemotron35")', ctx);
+  const vision = lintMacro('LLMvision(21, "a, b", "gemma4_31b"), LLMQUERY(6, CONCATENATE("整理, 摘要：", A21), "nemotron35")', ctx);
   assert.deepEqual(errors(vision), []);
   assert.deepEqual(codes(vision), ['W_MACRO_SPLIT_NEEDS_DEPLOY'], 'HIS 端還是舊版時提醒一次');
-  assert.equal(vision.ai[0].model, 'gemma3_12b', '模型是第 3 個參數，沒有被逗號擠掉');
+  assert.equal(vision.ai[0].model, 'gemma4_31b', '模型是第 3 個參數，沒有被逗號擠掉');
   assert.deepEqual(vision.ai[1].inputs, ['21']);
-  assert.deepEqual(codes(lintMacro('LLMvision(21, "a, b", "gemma3_12b"), LLMQUERY(6, "x", "nemotron35")', deployed)), [], '部署後在 policy 關閉提醒');
+  assert.deepEqual(codes(lintMacro('LLMvision(21, "a, b", "gemma4_31b"), LLMQUERY(6, "x", "nemotron35")', deployed)), [], '部署後在 policy 關閉提醒');
 
   // 含括號的提示詞
   assert.deepEqual(codes(lintMacro('LLMQUERY(6, "1) list, 2) summarize (short)", "nemotron35")', deployed)), []);
-  assert.deepEqual(codes(lintMacro('LLMvision(21, "read the numbers, and (if any) summarize", "gemma3_12b"), LLMQUERY(6, A21, "nemotron35")', deployed)), []);
+  assert.deepEqual(codes(lintMacro('LLMvision(21, "read the numbers, and (if any) summarize", "gemma4_31b"), LLMQUERY(6, A21, "nemotron35")', deployed)), []);
   // LLMATTACH：提示詞的逗號不切開，"12,13" 是一個參數
-  const attach = lintMacro('LLMATTACH(6, "summary, (short)", "gemma3_12b", "12,13")', { ...deployed, attachBox: true });
+  const attach = lintMacro('LLMATTACH(6, "summary, (short)", "gemma4_31b", "12,13")', { ...deployed, attachBox: true });
   assert.deepEqual(errors(attach), []);
   assert.deepEqual(attach.ai[0].attachments.map(b => b.itemid), [12, 13]);
 
@@ -436,76 +444,69 @@ test('macro lint: prompts may contain commas and parentheses inside quotes', () 
   assert.ok(codes(lintMacro('LLMQUERY(6, "x, "nemotron35")', deployed)).includes('E_MACRO_SYNTAX'));
 });
 
-// ── 落日模型（qwen 系列，calx-catalog.mjs LLM_SUNSET；院方決定 2026-11-19）──
-test('sunset models: qwen is recognised, not suggested; E_LLM_MODEL_SUNSET before the date, E_LLM_MODEL_DEPRECATED after', async () => {
-  const { LLM_SUNSET, sunsetModel, sunsetPassed, LLM_MODELS, LLM_ALIASES } = await import('../src/calx-catalog.mjs');
-  assert.equal(LLM_SUNSET.date, '2027-01-01');
-  assert.equal(sunsetPassed('2026-12-31T23:59:59+08:00'), false);
-  assert.equal(sunsetPassed('2027-01-01T00:00:00+08:00'), true);
-  // 每個 qwen 別名都在落日表、都有 nemotron35 系列的替代寫法；替代寫法本身不是落日模型
-  const qwen = Object.keys(LLM_MODELS).filter(k => /qwen/.test(k));
-  assert.equal(qwen.length, 7);
-  for (const k of qwen) {
-    assert.match(sunsetModel(k).replacement, /^t?nemotron35(-low|-medium|-high)?$/, k);
-    assert.equal(/^t/.test(k), /^t/.test(sunsetModel(k).replacement), `${k}：思考對思考、不思考對不思考`);
-    assert.ok(sunsetModel(k).replacement in LLM_MODELS && !sunsetModel(sunsetModel(k).replacement));
-  }
-  for (const k of Object.keys(LLM_MODELS).filter(k => !/qwen/.test(k))) assert.equal(sunsetModel(k), null, k);
-  assert.ok(sunsetModel('Qwen3.6:27B') && sunsetModel('QWEN3:32B'), '閘道 id 也認得');
+// ── 停用模型（calx-catalog.mjs LLM_SUNSET；醫科 2026-12-27 停止服務）──
+test('retired models: recognised with a rewrite, never suggested; E_LLM_MODEL_SUNSET before the date, E_LLM_MODEL_DEPRECATED after', async () => {
+  const { LLM_SUNSET, sunsetModel, sunsetPassed, LLM_MODELS, VISION_MODELS, ATTACH_MODELS } = await import('../src/calx-catalog.mjs');
+  const { gatewayModelFor } = await import('../src/policy.mjs');
+  assert.equal(LLM_SUNSET.date, '2026-12-27');
+  assert.equal(sunsetPassed('2026-12-26T23:59:59+08:00'), false);
+  assert.equal(sunsetPassed('2026-12-27T00:00:00+08:00'), true);
+  // 可用清單不含停用代號
+  for (const table of [LLM_MODELS, VISION_MODELS, ATTACH_MODELS]) for (const k of Object.keys(table)) assert.equal(sunsetModel(k), null, k);
 
-  const controls = new Map([['1', { datatype: 'textarea', tocalc: true }], ['2', { datatype: 'textbox', tocalc: true, datavalue: 'qwen332b' }],
-    ['12', { datatype: 'attachbox', tocalc: false }]]);
-  const before = { controls, policy: { now: '2026-11-19T09:00:00+08:00' } };
-  const after = { controls, policy: { now: '2027-01-01T00:00:00+08:00' } };
+  const controls = new Map([['1', { datatype: 'textarea', tocalc: true }], ['2', { datatype: 'textbox', tocalc: true, datavalue: 'qwen332b' }]]);
+  const before = { controls, policy: { now: '2026-12-26T09:00:00+08:00' } };
+  const after = { controls, policy: { now: '2026-12-27T00:00:00+08:00' } };
   const find = (r, code) => r.findings.find(f => f.code === code);
-  const expected = { qwen3627b: 'nemotron35', qwen332b: 'nemotron35', tqwen3627b: 'tnemotron35', 'tqwen3627b-low': 'tnemotron35-low',
-    'tqwen3627b-medium': 'tnemotron35-medium', 'tqwen3627b-high': 'tnemotron35-high', tqwen332b: 'tnemotron35' };
+  // 與平台 TempHtml.js llmModelCode() 的對應相同
+  const expected = { gemma3: 'gemma4_31b', gemma3_12b: 'gemma4_31b', qwen3627b: 'gemma4_31b', qwen332b: 'gemma4_31b', qwen3a3b: 'gemma4_31b', '70b': 'gemma4_31b',
+    tqwen3627b: 'tgemma4_31b', 'tqwen3627b-low': 'tgemma4_31b-low', 'tqwen3627b-medium': 'tgemma4_31b-medium', 'tqwen3627b-high': 'tgemma4_31b-high',
+    tqwen332b: 'tgemma4_31b', tqwen3a3b: 'tgemma4_31b', 'gpt-oss-120b': 'tgemma4_31b', 'gpt-oss-20b-low': 'tgemma4_31b' };
   for (const [m, to] of Object.entries(expected)) {
     const r = lintMacro(`LLMQUERY(1, "x", "${m}")`, before);
-    const f = find(r, 'E_LLM_MODEL_SUNSET');
-    assert.ok(f && f.level === 'error' && f.replacement === to, m);
-    assert.match(f.message, /2027-01-01 自 LlmGateway 下架，院方建議不採用/);
-    assert.ok(f.message.includes(`"${to}"`) && /只經院內 LlmGateway/.test(f.message), '附替代寫法與 Gateway 前提');
-    assert.ok(!codes(r).includes('E_LLM_MODEL_UNKNOWN'), `${m} 仍是已知模型`);
+    assert.deepEqual(codes(r), ['E_LLM_MODEL_SUNSET'], `${m}：只回一則，不是未知模型`);
+    const f = r.findings[0];
+    assert.ok(f.level === 'error' && f.replacement === to && to in LLM_MODELS, m);
+    assert.ok(/將於 2026-12-27 停止服務/.test(f.message) && f.message.includes(`請改用 "${to}"`) && /只經院內 LlmGateway/.test(f.message), f.message);
     assert.equal(r.ai[0].model, m, 'AI 資料流照實列出');
+    assert.equal(gatewayModelFor(m), 'Gemma-4-31b');
     const late = lintMacro(`LLMQUERY(1, "x", "${m}")`, after);
-    assert.ok(!codes(late).includes('E_LLM_MODEL_SUNSET'));
-    assert.match(find(late, 'E_LLM_MODEL_DEPRECATED').message, /已於 2027-01-01 自 LlmGateway 下架/);
-    assert.equal(find(late, 'E_LLM_MODEL_DEPRECATED').replacement, to);
+    assert.deepEqual(codes(late), ['E_LLM_MODEL_DEPRECATED']);
+    assert.match(late.findings[0].message, /已於 2026-12-27 停止服務/);
+    assert.equal(late.findings[0].replacement, to);
   }
-  // 舊別名（導向 qwen332b）、欄位預設值、大小寫、LLMATTACH 直接寫閘道 id
-  assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "70b")', before)).sort(), ['E_LLM_MODEL_SUNSET', 'W_LLM_MODEL_ALIAS']);
-  assert.equal(LLM_ALIASES['gpt-oss-120b'], 'tqwen332b');
-  assert.ok(codes(lintMacro('LLMQUERY(1, "x", "gpt-oss-120b")', before)).includes('E_LLM_MODEL_SUNSET'));
-  assert.ok(codes(lintMacro('LLMQUERY(1, "x", A2)', before)).includes('E_LLM_MODEL_SUNSET'), '模型取自欄位預設值 qwen332b');
-  assert.ok(codes(lintMacro('LLMQUERY(1, "x", "QWEN3627B")', before)).includes('E_LLM_MODEL_SUNSET'));
-  const attach = lintMacro('LLMATTACH(1, "x", "Qwen3.6:27B", "12")', before);
-  assert.ok(codes(attach).includes('E_LLM_MODEL_SUNSET') && codes(attach).includes('W_LLM_MODEL_PASSTHROUGH'));
+  // 長文件的替代：Gemma 4 的上下文比 Qwen3.6 短
+  assert.match(lintMacro('LLMQUERY(1, "x", "qwen3627b")', before).findings[0].message, /長文件改用 "nemotron35"/);
+  // LLMvision 沒有思考版
+  for (const m of ['gemma3', 'gemma3_12b', 'tqwen3627b-low']) assert.equal(find(lintMacro(`LLMvision(1, "看圖", "${m}")`, before), 'E_LLM_MODEL_SUNSET').replacement, 'gemma4_31b', m);
+  // 欄位預設值、大小寫、直接寫閘道 id
+  for (const s of ['A2', '"QWEN3627B"', '"Qwen3.6:27B"', '"gemma3:12b"']) assert.ok(codes(lintMacro(`LLMQUERY(1, "x", ${s})`, before)).includes('E_LLM_MODEL_SUNSET'), s);
   // 還在閘道上（status 正常）也照樣回報；沒有 policy.now 時用現在時間
   assert.ok(codes(lintMacro('LLMQUERY(1, "x", "qwen3627b")', { controls, policy: { now: before.policy.now, gateway_models: [{ id: 'Qwen3.6:27B', status: '' }] } })).includes('E_LLM_MODEL_SUNSET'));
-  const today = codes(lintMacro('LLMQUERY(1, "x", "qwen332b")', { controls }));
-  assert.ok(today.includes(sunsetPassed() ? 'E_LLM_MODEL_DEPRECATED' : 'E_LLM_MODEL_SUNSET'));
-  // 未知模型的「可用」清單不再列出 qwen
+  assert.ok(codes(lintMacro('LLMQUERY(1, "x", "qwen332b")', { controls })).includes(sunsetPassed() ? 'E_LLM_MODEL_DEPRECATED' : 'E_LLM_MODEL_SUNSET'));
+  // 未知模型的「可用」清單不列停用代號
   const unknown = find(lintMacro('LLMQUERY(1, "x", "gpt4")', before), 'E_LLM_MODEL_UNKNOWN');
-  assert.ok(!/qwen/i.test(unknown.message) && /nemotron35/.test(unknown.message), unknown.message);
-  // 替代寫法只多一個既有的 Gateway 提醒
-  assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "tnemotron35-low")', before)), ['W_LLM_MODEL_GATEWAY_ONLY']);
+  assert.ok(!/qwen|gemma3|llama/i.test(unknown.message) && /gemma4_31b/.test(unknown.message), unknown.message);
+  // 仍可用的代號不受影響
+  for (const m of ['tw', 'math', 'phi4', 'ph4', 'medgemma']) assert.deepEqual(codes(lintMacro(`LLMQUERY(1, "x", "${m}")`, after)), [], m);
+  assert.deepEqual(codes(lintMacro('LLMQUERY(1, "x", "tgemma4_31b-low")', after)), ['W_LLM_MODEL_GATEWAY_ONLY']);
 });
 
-test('sunset models: new or modified macros are rejected; untouched imported macros only warn (W_LLM_MODEL_SUNSET)', () => {
+test('retired models: new or modified macros are rejected; untouched imported macros only warn (W_LLM_MODEL_SUNSET)', () => {
+  const RETIRED = /^E_LLM_MODEL_(SUNSET|DEPRECATED)$/;   // 停用日前後代碼不同
   // 新表單：寫入當下就拒絕
   const { draft_id } = t.form_create({ name: '落日新表單', dept_no: 'TEST0' });
   const { area_itemid: a } = t.form_add_area({ draft_id });
   const note = t.form_add_control({ draft_id, area_itemid: a, label_text: '摘要：', control: { datatype: 'textarea' } }).itemid;
   const script = m => `LLMQUERY(${note}, "請用一句話說明代謝症候群", "${m}")`;
   assert.throws(() => t.form_add_control({ draft_id, area_itemid: a, label_text: '', control: { datatype: 'action', action_name: '問', action_id: 0, action_script: script('qwen3627b') } }),
-    e => e.code === 'E_INVALID_INPUT' && e.details.errors.some(x => x.code === 'E_LLM_MODEL_SUNSET' && x.replacement === 'nemotron35'));
+    e => e.code === 'E_INVALID_INPUT' && e.details.errors.some(x => RETIRED.test(x.code) && x.replacement === 'gemma4_31b'));
   const btn = t.form_add_control({ draft_id, area_itemid: a, label_text: '', control: { datatype: 'action', action_name: '問', action_id: 0, action_script: script('nemotron35') } });
   assert.ok(btn.script_warnings.some(w => w.startsWith('W_LLM_MODEL_GATEWAY_ONLY')), '替代模型提醒只經 Gateway');
   assert.throws(() => t.form_update_control({ draft_id, itemid: btn.itemid, changes: { action_script: script('tqwen332b') } }),
-    e => e.details.errors.some(x => x.code === 'E_LLM_MODEL_SUNSET' && x.replacement === 'tnemotron35'));
+    e => e.details.errors.some(x => RETIRED.test(x.code) && x.replacement === 'tgemma4_31b'));
 
-  // 改版既有表單：原表單的 qwen 巨集沒動到 → 只有 W_LLM_MODEL_SUNSET；動到就要一併換掉
+  // 改版既有表單：原表單的 qwen 巨集沒動到 → 只有 W_LLM_MODEL_SUNSET（停用日之後也一樣）；動到就要一併換掉
   const text = JSON.stringify(model.toFormJson(store.loadDraft(draft_id), 'strucmed-skill test'));
   assert.ok(text.includes('nemotron35'));
   fs.writeFileSync(path.join(ws, 'qwen-src.json'), text.replaceAll('nemotron35', 'qwen3627b'));
@@ -518,11 +519,15 @@ test('sunset models: new or modified macros are rejected; untouched imported mac
   const v = t.form_validate({ draft_id: imp.draft_id });
   assert.ok(!v.errors.some(e => /LLM_MODEL/.test(e.code)), JSON.stringify(v.errors));
   const w = v.warnings.find(x => x.code === 'W_LLM_MODEL_SUNSET');
-  assert.ok(w && w.itemid === oldId && /"nemotron35"/.test(w.message) && /原表單既有/.test(w.message), JSON.stringify(v.warnings));
+  assert.ok(w && w.itemid === oldId && /"gemma4_31b"/.test(w.message) && /原表單既有/.test(w.message), JSON.stringify(v.warnings));
+  for (const now of ['2026-12-26T00:00:00+08:00', '2026-12-27T00:00:00+08:00']) {
+    const x = validateDraft(store.loadDraft(imp.draft_id), null, { now });
+    assert.ok(!x.errors.some(e => /LLM_MODEL/.test(e.code)) && x.warnings.some(e => e.code === 'W_LLM_MODEL_SUNSET' && e.itemid === oldId), now);
+  }
   assert.throws(() => t.form_update_control({ draft_id: imp.draft_id, itemid: oldId, changes: { action_name: '問 AI' } }),
-    e => e.details.errors.some(x => x.code === 'E_LLM_MODEL_SUNSET'), '改到這顆巨集就要換模型');
+    e => e.details.errors.some(x => RETIRED.test(x.code)), '改到這顆巨集就要換模型');
   const fixed = t.form_update_control({ draft_id: imp.draft_id, itemid: oldId, changes: { action_name: '問 AI', action_script: script('nemotron35') } });
   assert.ok(fixed);
   const v2 = t.form_validate({ draft_id: imp.draft_id });
-  assert.ok(![...v2.errors, ...v2.warnings].some(x => /LLM_MODEL_SUNSET/.test(x.code)));
+  assert.ok(![...v2.errors, ...v2.warnings].some(x => /LLM_MODEL_(SUNSET|DEPRECATED)/.test(x.code)));
 });

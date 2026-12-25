@@ -13,7 +13,7 @@
 | 由其他欄位算出（BMI、分數加總） | `label` format=formula | `formula`，以 `A<itemid>` 參照；被參照的欄位要勾「參與計算」（預設 true） |
 | 開表單時從 HIS 帶入 | `label` format=hisquery | `hisquery`，例：`Procedure.InName(pkg.proc).GetValueByName(X)`、`LABDATA.InDays(30).InName(HbA1c).GetLatestString` |
 | 按鈕執行多個步驟 | `action` | `action_script`：最外層逗號分隔的步驟；`action_id`：最後結果寫入的欄位 |
-| 按鈕問 LLM | `action2`（預設模型）或 `action` 內 `LLMQUERY(id, prompt, "模型")` | `action_id` 必填（回覆寫入的 textarea／textbox） |
+| 按鈕問 LLM | `action2`（固定用預設模型 `gemma4_31b`）或 `action` 內 `LLMQUERY(id, prompt, "模型")` | `action_id` 必填（回覆寫入的 textarea／textbox） |
 | 輸入後自動執行巨集 | `textbox` | `fur_action_id` = 巨集按鈕 itemid |
 
 **HIS 參照的函數與條件**（`<函數>.<搜尋條件>….<取值條件>`，以 GitBook「計算式 HIS 參照」各頁為準；`formula_check` kind=`hisquery` 與 `form_validate` 用同一份清單）：
@@ -46,7 +46,7 @@
 - 字串裡要放同一種引號時改用另一種引號包住（`"patient's note"`、`'他說"好"'`），或用 `CHAR(34)`／`CHAR(39)`：Calx 不支援 `""` 跳脫（`E_FORMULA_SYNTAX`），runtime 切分也不認 `\"`（`E_MACRO_SPLIT`）。整段以引號包住的舊式步驟（`"LLMQUERY(6, 'x, y', A2)"`）裡，字串要用另一種引號。
 - 巨集的**寫入目標**（`LLMQUERY`／`LLMvision`／`LLMATTACH`／`VOICETOTEXT`／`MACRO`／`SETVALUEBYID`／`TEXTPREVIEW`／`AIRESULT` 的第一個參數）寫 itemid 數字：`LLMQUERY(10, …)`。runtime 會先以 Calx 求值，寫成 `A10` 得到的是欄位 #10 的**內容**，回覆寫不到 #10（`E_MACRO_TARGET_REF`）。`form_build` 的 `{C3}` 在這個位置自動換成 `3`。
 - 步驟指令大小寫固定：`LLMQUERY`、`LLMvision`、`LLMATTACH`、`ATTACHTRANSCRIBE`、`MACRO`、`VOICETOTEXT`、`TEXTPREVIEW`、`AIRESULT`，而且要放在步驟開頭；不要把 LLMQUERY 放進 IF。
-- 模型名稱要加引號並在清單內（`nemotron35`、`tnemotron35`、`tnemotron35-low`、`gemma3_12b`、`medgemma`…；選法見 `ModelWhitelist.md` §3）。拼錯時平台會靜默改用預設模型。qwen 系列是落日模型（2027-01-01 自 LlmGateway 下架，院方建議不採用）：新寫或改到的巨集 `E_LLM_MODEL_SUNSET`，原表單既有、沒動到的 `W_LLM_MODEL_SUNSET`，都附替代寫法（`ModelWhitelist.md` §5）。`nemotron35`、`gemma4_31b` 系列只經院內 LlmGateway（`W_LLM_MODEL_GATEWAY_ONLY`）：沒有 Gateway 的站台 `LLMQUERY` 不送出，見 `ModelWhitelist.md` §1。
+- 模型名稱要加引號並在清單內（`nemotron35`、`tnemotron35`、`tnemotron35-low`、`gemma4_31b`、`medgemma`…；選法見 `ModelWhitelist.md` §3）。沒寫或拼錯時平台用預設模型 `gemma4_31b`（沒寫 `W_LLM_MODEL_DEFAULT`、拼錯 `E_LLM_MODEL_UNKNOWN`）。停用模型：Qwen 系列、`llama3.1:8b`、`gemma3`、`gemma3_12b`，醫科 2026-12-27 停止服務：新寫或改到的巨集 `E_LLM_MODEL_SUNSET`（當天起 `E_LLM_MODEL_DEPRECATED`），原表單既有、沒動到的 `W_LLM_MODEL_SUNSET`，都附替代寫法（`ModelWhitelist.md` §5）。`nemotron35`、`gemma4_31b` 系列只經院內 LlmGateway（`W_LLM_MODEL_GATEWAY_ONLY`）：沒有 Gateway 的站台不送出，見 `ModelWhitelist.md` §1。
 - `LLMQUERY` 的第 4 個參數 `temp`（選填）：`LLMQUERY(id, prompt, model, temp)`，0～1 的 temperature（回答的變化程度），有寫時蓋過模型代號的預設值。**預設不要寫**：平台 20261209 起 `nemotron35`、`gemma4_31b` 系列的預設值已經調低（不思考 0.1，思考 0.2、`-low` 0.1），一般表單用代號就夠；只有使用者明確要求更固定（寫 `0`～`0.1`）或更有變化時才寫。思考模式不要寫 `0`（極低溫比較容易重複輸出）。有寫就回 `W_LLM_TEMP_PLATFORM`：需要平台 `TempHtml.js` 20261209 以上、舊站 `/go/` 已同步，更舊的 runtime 遇到 4 個參數會把模型當成空的、默默改用預設模型；院外站台不看這個參數。超出 0～1、不是數字、空字串回 `W_LLM_TEMP_RANGE`；超過 4 個參數回 `E_MACRO_SYNTAX`。`LLMvision`、`LLMATTACH` 沒有這個參數（`LLMATTACH` 的第 4 個參數是容器 id）。temperature 低不保證逐字相同，要固定格式仍然靠提示詞（`PromptPatterns.md`）。
 - 計算式不能用巨集專用函數（HISQUERY、SETVALUEBYID、LLMQUERY…）。
 - **禁止產生**：OPENURL、SAVEDOC、SETIOTHEADER、S_USERID、S_DEPTNO。使用者需要時，請其匯入後在編輯器由人工加入並審查。`CUSTOMFUNC("sm_<name>")` 只在 flag `formScript` 開啟、且本 draft 有同名的 `lookup` 片段（`trigger: customfunc`）時放行（`ScriptAddonRules.md` §2）；其他一律 `E_FORBIDDEN_FUNCTION`／`E_CUSTOMFUNC_UNDEFINED`。

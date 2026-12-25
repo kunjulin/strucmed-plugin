@@ -132,7 +132,7 @@ Approved-By:
 3. APP 開啟時轉到 Gateway 授權（PKCE），token 只放該分頁的 sessionStorage，表單頁載入後交給表單頁。用量計入使用者本人的額度。
 - 回呼網址要與登記的完全相同：登記 `localhost` 就用 `http://localhost:<埠>/` 開，用 `127.0.0.1` 開會被拒絕。換埠要重新登記。
 - 沒設 `clientId` 時 APP 照常運作，但表單頁取 `api/llm-config` 得到 `enabled:false`：只經 Gateway 的模型（`form_validate` 的 `W_LLM_MODEL_GATEWAY_ONLY`）不能用。範本有這類按鈕而沒有 App ID 時，計畫的 LLM 一列寫明「LLM 按鈕不能用」，列入待辦。
-- 落日模型（`W_LLM_MODEL_SUNSET`）先以 `edit-form` 改版再做 APP，避免上線後又要改。
+- 停用模型（`W_LLM_MODEL_SUNSET`）先以 `edit-form` 改版再做 APP，避免上線後又要改。
 - 「不在 app 內放任何帳密或 token」指的是檔案與建置輸出；使用者本人登入與授權後存在 sessionStorage 的 token 不在此限。
 
 **額外代理（H0，`config.json` 的 `proxies`）**：面板要連站台以外的服務時用，讓瀏覽器維持同源。

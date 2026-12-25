@@ -22,7 +22,7 @@ after(() => { fs.rmSync(ws, { recursive: true, force: true }); fs.rmSync(other, 
 const codes = list => list.map(f => f.code);
 
 test('lint：目標寫成 A<n> 回 E_MACRO_TARGET_REF（LLMQUERY、LLMvision、VOICETOTEXT、MACRO、SETVALUEBYID），寫數字沒有', () => {
-  for (const s of ['LLMQUERY(A3, "只根據下列內容摘要，只提供答案：", "nemotron35")', 'LLMvision(A3, "只描述影像", "gemma3_12b")',
+  for (const s of ['LLMQUERY(A3, "只根據下列內容摘要，只提供答案：", "nemotron35")', 'LLMvision(A3, "只描述影像", "gemma4_31b")',
     "VOICETOTEXT(A3, 'ASUS')", 'MACRO(A3, 1 + 1)', 'SETVALUEBYID(A3, "已判讀")']) {
     const r = lintMacro(s);
     assert.ok(codes(r.findings).includes('E_MACRO_TARGET_REF'), `${s} → ${JSON.stringify(r.findings)}`);

@@ -1121,7 +1121,7 @@ export const TOOLS = [
       '權限預設為所有人（doctor）可顯示、可編輯，並回傳文字；要隱藏或不回傳時，必須明確宣告 hidden 或 return_text:false。雙欄 form2 不支援。' +
       '排版（選用）：mount 把文字區塊或固定表格放進頁籤的某一頁（頁籤要先建好，回傳的 pages 列出每一頁的 pageid）；layout 讓相鄰且 row 相同的區塊左右並排（12 等分，一列 2–3 個、span 合計 12；sticky 讓該欄捲動時固定）。兩者' + LAYOUT_NOTE + '。' +
       (enabled('embedArea') ? 'embed＝嵌入頁面（flag embedArea 已開啟）：' : '（embed 嵌入頁面需 feature flag embedArea，目前未開啟，不在 type 清單）') + '在表單內以 iframe 顯示院內頁面，url 只接受 https＋院內主機，' +
-      'params 的值只能是 {chtno}、{deptNo}、{user}、{opdno} 或常數；inputs／outputs 是 { key: itemid }（outputs 寫回的欄位可以之後再建，form_validate 會檢查）。規則與站台編輯器相同（E_EMBED_*）。';
+      'params 的值只能是 {chtno}、{deptNo}、{user}、{opdno} 或常數；inputs／outputs 是 { key: itemid }（outputs 寫回的欄位可以之後再建，form_validate 會檢查）；title 不會顯示在表單上，使用者要求可見標題時在 embed 前面另加文字區塊（visible_title:true）。規則與站台編輯器相同（E_EMBED_*）。';
     },
     get inputSchema() { return { type: 'object', required: ['draft_id'], additionalProperties: false, properties: {
       draft_id: str('draft id'), type: str('區塊類型（預設 form）', { enum: enabled('embedArea') ? [...AREA_TYPES, 'embed'] : AREA_TYPES }),
@@ -1142,7 +1142,7 @@ export const TOOLS = [
       const givenEmbed = Object.keys(embedArgs).filter(k => embedArgs[k] !== undefined && embedArgs[k] !== null && embedArgs[k] !== '');
       if (type === 'embed') {
         if (!enabled('embedArea')) fail(E.FEATURE_DISABLED, 'feature flag embedArea 未開啟（feature-flags.json；3.11.0 起預設開，這裡被關掉了）：本工具不產生 embed 區塊，按鈕開頁面的 OPENPANEL 也一樣');
-        if (visible_title || rows || titles || page_ids) fail(E.UNSUPPORTED, 'embed 區塊不接受 visible_title、rows、titles、page_ids：標題用 title（顯示在 iframe 上方）');
+        if (visible_title || rows || titles || page_ids) fail(E.UNSUPPORTED, 'embed 區塊不接受 visible_title、rows、titles、page_ids：title 只供辨識、不顯示在表單上；要可見標題請在它前面加文字區塊（type form、visible_title:true）');
         if (place.mount) fail(E.UNSUPPORTED, '只有文字區塊（form）與固定表格（formtable）可以放入頁籤；嵌入頁面不行');
         if (title !== undefined) checkText(title, 'title');
         const d = store.loadDraft(draft_id);
@@ -1503,7 +1503,7 @@ export const TOOLS = [
       '頁籤頁的 pageid 不會因改名、調換順序或增減頁籤而改變（新頁籤自動補一個新的），所以掛在頁籤頁裡的區塊（mount）不受影響；要刪的頁還掛著區塊時拒絕。' +
       '排版：mount（文字區塊、固定表格放進頁籤的某一頁；false 取消）、layout（左右並排；false 取消），規則與 form_add_area 相同，原表單的區塊也可以設。' +
       '原表單（form_import）區塊的權限不在這裡改，請在編輯器調整。' +
-      '嵌入頁面（embed，flag embedArea）：url、params、height、inputs、outputs 整項取代（params／inputs／outputs 給完整物件，{} 清空），title 同時改 iframe 上方的標題；規則與 form_add_area 相同。',
+      '嵌入頁面（embed，flag embedArea）：url、params、height、inputs、outputs 整項取代（params／inputs／outputs 給完整物件，{} 清空），title 只供辨識、不顯示在表單上（要可見標題請在前面另加文字區塊）；規則與 form_add_area 相同。',
     inputSchema: { type: 'object', required: ['draft_id', 'itemid'], properties: {
       ...EMBED_PROPS, ...LAYOUT_PROPS,
       draft_id: str('draft id'), itemid: { type: 'number', description: '區塊 itemid' }, title: str('區塊標題'),
@@ -1518,7 +1518,7 @@ export const TOOLS = [
       const a = findArea(d, itemid), type = areaNode(a).itemtype;
       if (Object.keys(embedArgs).length && type !== 'embed') fail(E.UNSUPPORTED, `${Object.keys(embedArgs).join('、')} 只適用嵌入頁面區塊（embed）；區塊 #${itemid} 是 ${type}`);
       if (type === 'embed') {
-        if (visible_title !== undefined || titles !== undefined) fail(E.UNSUPPORTED, 'embed 區塊沒有 visible_title、titles：標題用 title');
+        if (visible_title !== undefined || titles !== undefined) fail(E.UNSUPPORTED, 'embed 區塊沒有 visible_title、titles：title 只供辨識、不顯示在表單上；要可見標題請在它前面加文字區塊（type form、visible_title:true）');
         if (!enabled('embedArea') && (title !== undefined || Object.keys(embedArgs).length)) fail(E.FEATURE_DISABLED, 'feature flag embedArea 未開啟（feature-flags.json）：嵌入頁面的設定不能修改；原表單的 embed 區塊會原樣保留');
         if (title !== undefined) checkText(title, 'title');
         if (hidden !== undefined && a.imported) fail(E.UNSUPPORTED, `區塊 #${itemid} 是原表單的區塊，權限請在編輯器調整`);

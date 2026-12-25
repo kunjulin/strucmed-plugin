@@ -3,7 +3,7 @@
 // finding：{ code, level:'error'|'warn', message }。level=error 的項目由 validate 依「是否本次新增／修改」
 // 決定要當 error 還是 warning（原表單既有）；level=warn 一律是 warning。
 import { check } from './calx.mjs';
-import { classify, STEP, AIRESULT_RUNTIME_VER, FORMULA_REPLACED, LLM_MODELS, LLM_ALIASES, LLM_REMOVED, VISION_MODELS, ASR_PROVIDERS, ASR_REMOVED, ATTACH_MODELS, GATEWAY_ONLY_MODELS, GATEWAY_MODEL_MAX_BYTES, LLM_SUNSET, sunsetModel, sunsetPassed, ATTACH_KINDS, ATTACH_KIND_LABELS } from './calx-catalog.mjs';
+import { classify, STEP, AIRESULT_RUNTIME_VER, FORMULA_REPLACED, LLM_MODELS, LLM_ALIASES, LLM_REMOVED, VISION_MODELS, ASR_PROVIDERS, ASR_REMOVED, ATTACH_MODELS, GATEWAY_ONLY_MODELS, GATEWAY_MODEL_MAX_BYTES, LLM_SUNSET, LLM_DEFAULT_MODEL, LLM_DEFAULT_RUNTIME_VER, sunsetModel, sunsetPassed, ATTACH_KINDS, ATTACH_KIND_LABELS } from './calx-catalog.mjs';
 import { checkAlias, gatewayModelFor } from './policy.mjs';
 import { checkUrl, launchBridge, BRIDGE_PAGE } from './embed.mjs';
 import { enabled } from './flags.mjs';
@@ -254,9 +254,9 @@ function checkTarget(idText, ctx, out, fn, { want } = {}) {
 }
 
 function checkModel(modelText, ctx, out, fn) {
-  if (modelText === null) return '';
-  let lit = strLiteral(modelText);
-  const cell = /^\s*[Aa](\d+)\s*$/.exec(modelText);
+  const omitted = modelText === null;
+  let lit = omitted ? '' : strLiteral(modelText);
+  const cell = omitted ? null : /^\s*[Aa](\d+)\s*$/.exec(modelText);
   if (lit === null && cell) {
     // 模型從欄位讀取：只能檢查該欄位的預設值
     const n = ctx.controls && ctx.controls.get(cell[1]);
@@ -274,19 +274,21 @@ function checkModel(modelText, ctx, out, fn) {
     return null;
   }
   const m = lit.toLowerCase();
-  if (fn === 'LLMATTACH') return checkAttachModel(lit, ctx, out);
+  if (m === '') out.push(defaultModelWarn(fn));
+  if (fn === 'LLMATTACH') return checkAttachModel(lit, ctx, out, omitted);
   const table = fn === 'LLMvision' ? VISION_MODELS : LLM_MODELS;
-  if (fn === 'LLMQUERY' && LLM_ALIASES[m]) out.push(warn('W_LLM_MODEL_ALIAS', `模型「${lit}」是舊別名，實際使用 ${LLM_ALIASES[m]}`));
+  // 停用模型不是未知模型：只回一則附替代寫法的結果
+  const sunset = sunsetFinding(fn, lit, m, ctx);
+  if (sunset) out.push(sunset);
   else if (!(m in table)) {
     const removed = LLM_REMOVED.includes(m) ? '（已於 20260905 移除）' : '';
-    out.push(err('E_LLM_MODEL_UNKNOWN', `${fn} 的模型「${lit}」不在清單${removed}：runtime 會靜默改用預設模型。可用：${Object.keys(table).filter(k => k && !sunsetModel(k)).join('、')}`));
+    out.push(err('E_LLM_MODEL_UNKNOWN', `${fn} 的模型「${lit}」不在清單${removed}：runtime 會靜默改用預設模型 ${LLM_DEFAULT_MODEL}。可用：${Object.keys(table).filter(Boolean).join('、')}`));
   }
   else if (GATEWAY_ONLY_MODELS.includes(m)) out.push(gatewayOnlyWarn(fn, lit));
   const allowed = ctx.policy && Array.isArray(ctx.policy.llm_models) ? ctx.policy.llm_models : null;
-  const canon = LLM_ALIASES[m] || m;
-  const sunset = fn === 'LLMQUERY' ? sunsetFinding(fn, lit, canon, ctx) : null;
-  if (sunset) out.push(sunset);
-  if (allowed && !allowed.includes(canon)) out.push(err('E_LLM_MODEL_POLICY', `模型「${lit || '（預設）'}」不在本院允許清單（.strucmed/policy.json）：${allowed.join('、') || '（空）'}`));
+  // 允許清單與閘道白名單以實際使用的代號檢查（停用模型＝替代代號）
+  const canon = sunset ? sunset.replacement : (fn === 'LLMQUERY' && LLM_ALIASES[m]) || m;
+  if (allowed && !omitted && !allowed.includes(canon) && !allowed.includes(m) && !(m === '' && allowed.includes(LLM_DEFAULT_MODEL))) out.push(err('E_LLM_MODEL_POLICY', `模型「${lit || '（預設）'}」不在本院允許清單（.strucmed/policy.json）：${allowed.join('、') || '（空）'}`));
   // LlmGateway 白名單快取（llmgateway_models）：別名對應到閘道模型後檢查存在、狀態、視覺能力
   const gw = ctx.policy && Array.isArray(ctx.policy.gateway_models) ? checkAlias(canon, fn === 'LLMvision' ? 'LLMvision' : 'LLMQUERY', ctx.policy.gateway_models) : null;
   if (gw && gw.gateway_model) {
@@ -296,20 +298,25 @@ function checkModel(modelText, ctx, out, fn) {
     else if (/^maintenance$/i.test(gw.status)) out.push(warn('W_LLM_MODEL_MAINTENANCE', `${fn} 的模型「${shown}」（${gw.gateway_model}）目前 maintenance，上線前請確認`));
     else if (fn === 'LLMvision' && !gw.vision) out.push(err('E_LLM_MODEL_NO_VISION', `LLMvision 的模型「${shown}」（${gw.gateway_model}）在 LlmGateway 沒有視覺能力，會被拒絕`));
   }
-  return canon;
+  return m;   // AI 資料流照表單寫的代號列出
 }
 
-// 落日模型（calx-catalog.mjs LLM_SUNSET）：level=error，validate 依「是否本次新增／修改」決定：
-// 新增或改到的巨集 → E_LLM_MODEL_SUNSET；原表單既有、沒動到的 → W_LLM_MODEL_SUNSET。下架日起改回 E_LLM_MODEL_DEPRECATED。
+// 沒有指定模型（省略、空字串、LLM 控制項）：說明平台的預設模型與前提
+function defaultModelWarn(fn) {
+  const how = fn === 'LLM 控制項' ? 'LLM 控制項不能指定模型，要換模型請改用巨集按鈕（action）＋LLMQUERY' : '建議明寫模型代號；長篇病歷與長文件用 nemotron35（262,144 token）';
+  return warn('W_LLM_MODEL_DEFAULT', `${fn} 沒有指定模型：平台預設是 ${LLM_DEFAULT_MODEL}（Gemma-4-31b，不思考，上下文 65,536 token，一次請求上限 8 MiB；TempHtml.js ${LLM_DEFAULT_RUNTIME_VER} 起，更舊的站台會送到已停用的模型），只經院內 LlmGateway，站台沒有啟用 Gateway 時不送出；院外站台用使用者在設定畫面選的模型。${how}`);
+}
+
+// 停用模型（calx-catalog.mjs LLM_SUNSET）：level=error，validate 依「是否本次新增／修改」決定：
+// 新增或改到的巨集 → E_LLM_MODEL_SUNSET（停用日起 E_LLM_MODEL_DEPRECATED）；原表單既有、沒動到的 → W_LLM_MODEL_SUNSET。
 function sunsetFinding(fn, lit, name, ctx) {
-  const hit = sunsetModel(name);
+  const hit = sunsetModel(name, fn);
   if (!hit) return null;
   const to = hit.replacement;
-  const fix = `請改用 "${to}"（整理、摘要、擷取、長文件用 nemotron35；推理用 tnemotron35，固定格式用 tnemotron35-low；只經院內 LlmGateway）`;
-  if (sunsetPassed(ctx.policy && ctx.policy.now)) {
-    return { ...err('E_LLM_MODEL_DEPRECATED', `${fn} 的模型「${lit}」屬 ${LLM_SUNSET.family}，已於 ${LLM_SUNSET.date} 自 LlmGateway 下架；${fix}`), sunset: true, replacement: to };
-  }
-  return { ...err('E_LLM_MODEL_SUNSET', `${fn} 的模型「${lit}」屬 ${LLM_SUNSET.family}：將於 ${LLM_SUNSET.date} 自 LlmGateway 下架，院方建議不採用，新寫或改到的巨集不得使用；${fix}`), sunset: true, replacement: to };
+  const passed = sunsetPassed(ctx.policy && ctx.policy.now);
+  const think = to.startsWith('t');
+  return { ...err(passed ? 'E_LLM_MODEL_DEPRECATED' : 'E_LLM_MODEL_SUNSET',
+    `${fn} 的模型「${lit}」${passed ? '已於' : '將於'} ${LLM_SUNSET.date} 停止服務（${LLM_SUNSET.family}），平台 ${LLM_DEFAULT_RUNTIME_VER} 起執行時自動改用 ${to}；新寫或改到的巨集不得使用，請改用 "${to}"（上下文 65,536 token；長篇病歷與長文件改用 "${think && fn !== 'LLMvision' ? 'tnemotron35' : 'nemotron35'}"；都只經院內 LlmGateway）`), sunset: true, replacement: to };
 }
 
 // LLMQUERY 第 4 個參數 temp（選填，0～1 的 temperature；平台 TempHtml.js 20261209）：
@@ -330,25 +337,25 @@ function llmTempFindings(params, out, no) {
 }
 
 // 只經 LlmGateway 的模型代號（nemotron35 系列，平台 20261124；gemma4_31b 系列，平台 20261127）：站台沒啟用 Gateway 時 LLMQUERY 顯示提示、不送出；
-// LLMvision／LLMATTACH 改用預設 gemma3:12b。LLMATTACH 另以模型的請求上限（兩個模型同一個上游，8 MiB）在送出前擋下
+// LLMvision／LLMATTACH 自平台 20261225 起相同（之前改用 gemma3:12b）。LLMATTACH 另以模型的請求上限（兩個模型同一個上游，8 MiB）在送出前擋下
 function gatewayOnlyWarn(fn, lit) {
-  const fallback = fn === 'LLMQUERY' ? '顯示「這個模型只能經院內 LLM Gateway 使用」、不送出' : '改用預設 gemma3:12b';
+  const fallback = '顯示「這個模型只能經院內 LLM Gateway 使用」、不送出';
   const gm = gatewayModelFor(lit, fn === 'LLMvision' || fn === 'LLMATTACH' ? fn : 'LLMQUERY') || 'Nemotron-3.5-Super-VL';
   const max = GATEWAY_MODEL_MAX_BYTES[gm];
-  const size = fn === 'LLMATTACH' && max ? `；這個模型一次請求上限 ${max / 1048576} MiB（影像與 PDF 頁面影像都算），超過時平台在送出前擋下，請控制容器的 attachmax／attachpages` : '';
+  const size = fn === 'LLMvision' && max ? `；一次請求上限 ${max / 1048576} MiB，LLMvision 不縮圖，原始檔約 6 MB 以上的影像會被拒絕` : fn === 'LLMATTACH' && max ? `；這個模型一次請求上限 ${max / 1048576} MiB（影像與 PDF 頁面影像都算），超過時平台在送出前擋下，請控制容器的 attachmax／attachpages` : '';
   return warn('W_LLM_MODEL_GATEWAY_ONLY', `${fn} 的模型「${lit}」只經院內 LlmGateway（${gm}）：站台沒有啟用 Gateway 時${fallback}；院外站台用使用者在設定畫面選的模型${size}`);
 }
 
 // LLMATTACH 的模型：代號表與 LLMvision 相同；不在表內的名稱經 LlmGateway 時原樣當模型 id 送出（平台 attachbox.js buildRequest），所以不是錯誤
-function checkAttachModel(lit, ctx, out) {
-  const m = lit.toLowerCase();
-  const known = m in ATTACH_MODELS;
-  if (known && GATEWAY_ONLY_MODELS.includes(m)) out.push(gatewayOnlyWarn('LLMATTACH', lit));
-  if (!known) out.push(warn('W_LLM_MODEL_PASSTHROUGH', `LLMATTACH 的模型「${lit}」不是內建代號（${Object.keys(ATTACH_MODELS).filter(Boolean).join('、')}）：經 LlmGateway 時原樣當模型 id 送出（必須與 llmgateway_models 的 id 完全相同），直連時改用預設 gemma3:12b；院外站台用使用者在設定畫面選的模型`));
-  const sunset = known ? null : sunsetFinding('LLMATTACH', lit, m, ctx);
+function checkAttachModel(lit, ctx, out, omitted = false) {
+  const sunset = sunsetFinding('LLMATTACH', lit, lit.toLowerCase(), ctx);
   if (sunset) out.push(sunset);
+  const m = sunset ? sunset.replacement : lit.toLowerCase();
+  const known = m in ATTACH_MODELS;
+  if (known && !sunset && GATEWAY_ONLY_MODELS.includes(m)) out.push(gatewayOnlyWarn('LLMATTACH', lit));
+  if (!known) out.push(warn('W_LLM_MODEL_PASSTHROUGH', `LLMATTACH 的模型「${lit}」不是內建代號（${Object.keys(ATTACH_MODELS).filter(Boolean).join('、')}）：經 LlmGateway 時原樣當模型 id 送出（必須與 llmgateway_models 的 id 完全相同），站台沒有啟用 Gateway 時不送出；院外站台用使用者在設定畫面選的模型`));
   const allowed = ctx.policy && Array.isArray(ctx.policy.llm_models) ? ctx.policy.llm_models : null;
-  if (allowed && !allowed.includes(known ? m : lit)) out.push(err('E_LLM_MODEL_POLICY', `模型「${lit || '（預設）'}」不在本院允許清單（.strucmed/policy.json）：${allowed.join('、') || '（空）'}`));
+  if (allowed && !omitted && !allowed.includes(known ? m : lit) && !(m === '' && allowed.includes(LLM_DEFAULT_MODEL))) out.push(err('E_LLM_MODEL_POLICY', `模型「${lit || '（預設）'}」不在本院允許清單（.strucmed/policy.json）：${allowed.join('、') || '（空）'}`));
   const models = ctx.policy && Array.isArray(ctx.policy.gateway_models) ? ctx.policy.gateway_models : null;
   if (models) {
     const shown = lit || '（預設）';
@@ -363,7 +370,7 @@ function checkAttachModel(lit, ctx, out) {
       else if (!gw.vision) out.push({ ...warn('W_LLM_MODEL_NO_VISION', `LLMATTACH 的模型「${shown}」（${gw.gateway_model}）在 LlmGateway 沒有視覺能力`), novision: true });
     }
   }
-  return known ? m : lit;
+  return known && !sunset ? m : lit;
 }
 
 // HISQUERY("id,查詢;id2,查詢2")：runtime 以 ; 再以 , 切開，逗號數不對的組合會被靜默略過（TempHtml.js:878-893）
@@ -747,7 +754,8 @@ export function lintPrompt(text, ctx = {}) {
   identifierWarning(r.functions, r.findings, 'LLM 控制項');
   promptDesignWarnings(text, r, r.findings, 'LLM 控制項');
   hisInputWarning(r.refs, ctx, r.findings, 'LLM 控制項');
-  return { findings: r.findings, refs: r.refs, ai: [{ step: 1, kind: 'LLM 控制項', model: '（預設，不可指定）', inputs: [...new Set(r.refs)], sources: promptSources(r.functions) }] };
+  r.findings.push(defaultModelWarn('LLM 控制項'));
+  return { findings: r.findings, refs: r.refs, ai: [{ step: 1, kind: 'LLM 控制項', model: `（預設 ${LLM_DEFAULT_MODEL}，不可指定）`, inputs: [...new Set(r.refs)], sources: promptSources(r.functions) }] };
 }
 
 // prompt 中一次取出大量表單或病歷資料的函數（AI 資料流要明列，不能只列 A<n>）

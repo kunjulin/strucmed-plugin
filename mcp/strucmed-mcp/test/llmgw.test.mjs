@@ -125,8 +125,11 @@ test('llmgateway_models fetches with the bearer key, writes the cache and maps a
   assert.equal(r.data.fetched, true);
   assert.equal(reqs[0].headers.authorization, `Bearer ${KEY}`);
   assert.match(r.data.aliases.nemotron35, /^Nemotron-3\.5-Super-VL$/);
-  assert.match(r.data.aliases.qwen3627b, /^Qwen3\.6:27B（落日：2027-01-01 下架，不要新用，改 nemotron35）/);
-  assert.ok(r.data.warnings.some(w => /^W_LLM_MODEL_SUNSET：/.test(w) && /Qwen3\.6:27B、qwen3:32b/.test(w)), JSON.stringify(r.data.warnings));
+  assert.equal(r.data.aliases['(預設)'], 'Gemma-4-31b');
+  assert.ok(!Object.keys(r.data.aliases).some(a => /qwen|gemma3/.test(a)), '停用的代號不列在可用別名');
+  assert.equal(r.data.retired_aliases.qwen3627b, 'gemma4_31b');
+  assert.equal(r.data.retired_aliases.gemma3_12b, 'gemma4_31b');
+  assert.ok(r.data.warnings.some(w => /^W_LLM_MODEL_SUNSET：/.test(w) && /Qwen3\.6:27B、qwen3:32b、gemma3:12b、llama3\.1:8b-instruct-q8_0 於 2026-12-27 停止服務/.test(w)), JSON.stringify(r.data.warnings));
   assert.match(r.data.aliases.tw, /gemma2:latest（deprecated）/);
   assert.match(r.data.aliases.ph4, /不在清單/);
   const cache = JSON.parse(fs.readFileSync(path.join(mcp.ws, '.strucmed', 'llm-models.json'), 'utf8'));
@@ -151,14 +154,14 @@ test('formula_check uses the gateway whitelist: missing, deprecated and no-visio
   const ok = await check('LLMQUERY(3, "摘要", "nemotron35")');
   assert.ok(!JSON.stringify(ok).includes('E_LLM_MODEL'), JSON.stringify(ok));
   assert.match(JSON.stringify(ok), /W_LLM_MODEL_GATEWAY_ONLY/);
-  // 落日模型：還在閘道上也回 E_LLM_MODEL_SUNSET，並附替代寫法
+  // 停用模型：還在閘道清單上也回報（停用日前 SUNSET、之後 DEPRECATED），並附替代寫法
   const sunset = await check('LLMQUERY(3, "摘要", "tqwen3627b-low")');
-  assert.ok(sunset.errors.some(e => e.code === 'E_LLM_MODEL_SUNSET' && e.replacement === 'tnemotron35-low'), JSON.stringify(sunset));
+  assert.ok(sunset.errors.some(e => /^E_LLM_MODEL_(SUNSET|DEPRECATED)$/.test(e.code) && e.replacement === 'tgemma4_31b-low'), JSON.stringify(sunset));
   const missing = await check('LLMQUERY(3, "摘要", "ph4")');
   assert.match(JSON.stringify(missing), /E_LLM_MODEL_NOT_ON_GATEWAY/);
   const deprecated = await check('LLMQUERY(3, "摘要", "tw")');
   assert.match(JSON.stringify(deprecated), /E_LLM_MODEL_DEPRECATED/);
-  const vision = await check('LLMvision(3, "看圖", "gemma3_12b")');
+  const vision = await check('LLMvision(3, "看圖", "gemma4_31b")');
   assert.ok(!JSON.stringify(vision).includes('E_LLM_MODEL'), JSON.stringify(vision));
 });
 
@@ -184,15 +187,15 @@ test('llmgateway_chat_test (flag on): whitelist, PHI guard, headers, thinking fl
   try {
     const list = await m.rpc('tools/list', {});
     assert.ok(list.result.tools.some(t => t.name === 'llmgateway_chat_test'));
-    assert.equal((await m.call('llmgateway_chat_test', { model: 'qwen3627b', prompt: 'hi' })).error.code, 'E_NOT_WHITELISTED', 'no cache yet');
+    assert.equal((await m.call('llmgateway_chat_test', { model: 'gemma4_31b', prompt: 'hi' })).error.code, 'E_NOT_WHITELISTED', 'no cache yet');
     await m.call('llmgateway_models', {});
     assert.equal((await m.call('llmgateway_chat_test', { model: 'ph4', prompt: 'hi' })).error.code, 'E_NOT_WHITELISTED');
     assert.equal((await m.call('llmgateway_chat_test', { model: 'tw', prompt: 'hi' })).error.code, 'E_NOT_WHITELISTED', 'deprecated');
-    assert.equal((await m.call('llmgateway_chat_test', { model: 'qwen3627b', prompt: '病人 A123456789 的摘要' })).error.code, 'E_PHI_SUSPECT');
-    const r = await m.call('llmgateway_chat_test', { model: 'qwen3627b', prompt: '請摘要：病人主訴頭痛三天', system: '你是助理', thinking: true, max_tokens: 5000 });
+    assert.equal((await m.call('llmgateway_chat_test', { model: 'gemma4_31b', prompt: '病人 A123456789 的摘要' })).error.code, 'E_PHI_SUSPECT');
+    const r = await m.call('llmgateway_chat_test', { model: 'tqwen3627b', prompt: '請摘要：病人主訴頭痛三天', system: '你是助理', max_tokens: 5000 });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(r.data.model, 'Qwen3.6:27B');
-    assert.ok(r.data.warnings.some(w => /^W_LLM_MODEL_SUNSET：.*改用 nemotron35/.test(w)), '落日模型仍可試跑（比對既有表單），但要提醒');
+    assert.equal(r.data.model, 'Gemma-4-31b', '停用的代號比照 HIS 端改用替代模型');
+    assert.ok(r.data.warnings.some(w => /^W_LLM_MODEL_SUNSET：.*改用 tgemma4_31b/.test(w)), '提醒改寫');
     assert.match(r.data.content, /^echo:/);
     assert.equal(r.data.reasoning, 'thought');
     assert.equal(r.data.usage.total_tokens, 8);
@@ -204,7 +207,7 @@ test('llmgateway_chat_test (flag on): whitelist, PHI guard, headers, thinking fl
     assert.equal(chat.body.messages[0].role, 'system');
     const nemo = await m.call('llmgateway_chat_test', { model: 'tnemotron35', prompt: 'x', thinking: true });
     assert.equal(nemo.data.model, 'Nemotron-3.5-Super-VL');
-    assert.ok(!nemo.data.warnings.some(w => /SUNSET/.test(w)), 'nemotron35 沒有落日提醒');
+    assert.ok(!nemo.data.warnings.some(w => /SUNSET/.test(w)), 'nemotron35 沒有停用提醒');
     assert.ok(nemo.data.warnings.some(w => /^W_LLM_THINKING_BUDGET/.test(w)));
     // Nemotron、Gemma 4：思考開關與強度依別名比照 HIS 端（平台 20261127）
     const sent = async (args) => {
@@ -229,10 +232,10 @@ test('llmgateway_chat_test (flag on): whitelist, PHI guard, headers, thinking fl
     assert.deepEqual(strip(await sent({ model: 'Gemma-4-31b', thinking: true, reasoning_effort: 'medium' })), { model: 'Gemma-4-31b', kwargs: { enable_thinking: true }, effort: 'medium', budget: undefined });
     assert.deepEqual(strip(await sent({ model: 'Gemma-4-31b', reasoning_effort: 'high' })), { model: 'Gemma-4-31b', kwargs: { enable_thinking: false }, effort: undefined, budget: undefined });
     assert.equal((await m.call('llmgateway_chat_test', { model: 'tgemma4_31b', prompt: 'x', reasoning_effort: 'max' })).error.code, 'E_INVALID_INPUT');
-    const byId = await m.call('llmgateway_chat_test', { model: 'gemma3:12b', prompt: 'x' });
-    assert.equal(byId.data.model, 'gemma3:12b', 'gateway id accepted directly');
+    const byId = await m.call('llmgateway_chat_test', { model: 'Nemotron-3.5-Super-VL', prompt: 'x' });
+    assert.equal(byId.data.model, 'Nemotron-3.5-Super-VL', 'gateway id accepted directly');
     behavior.rate = true;
-    const rl = await m.call('llmgateway_chat_test', { model: 'qwen3627b', prompt: 'x' });
+    const rl = await m.call('llmgateway_chat_test', { model: 'gemma4_31b', prompt: 'x' });
     assert.equal(rl.error.code, 'E_LIMIT');
     assert.equal(rl.error.details.retry_after, '7');
   } finally { m.stop(); fs.rmSync(flags, { force: true }); }

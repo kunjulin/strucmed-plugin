@@ -21,7 +21,7 @@ process.stdin.on('end', () => {
   if (/刪除|覆寫|trash|delete|還原字典/i.test(prompt))
     notes.push('刪除與覆寫：沒有也不提供刪除線上範本、字典或紀錄的 tool；更新範本只限以該範本 import 改版的 draft（If-Match）。');
   if (/模型|LLM|llmquery|llmvision|llmattach|gemma|qwen|nemotron|llama|閘道|gateway/i.test(prompt))
-    notes.push('模型名稱不得憑記憶：以 llmgateway_models 的白名單快取為準（references/ModelWhitelist.md）；沒有快取時以靜態表檢查並標 W_LLM_WHITELIST_STALE。qwen 系列是落日模型（2027-01-01 自 LlmGateway 下架，院方建議不採用）：不建議、不新用，改 nemotron35／tnemotron35（只經院內 LlmGateway）。');
+    notes.push('模型名稱不得憑記憶：以 llmgateway_models 的白名單快取為準（references/ModelWhitelist.md）；沒有快取時以靜態表檢查並標 W_LLM_WHITELIST_STALE。沒寫模型時預設是 gemma4_31b。Qwen 系列、llama3.1:8b、gemma3、gemma3_12b 於 2026-12-27 停止服務：不新用，改 gemma4_31b／tgemma4_31b，長文件與推理用 nemotron35／tnemotron35（都只經院內 LlmGateway）；既有表單的舊代號不是錯誤，給建議改寫。');
   if (!notes.length) return process.exit(0);
   process.stdout.write('【strucmed plugin 提醒（references/SecurityInvariants.md）】\n- ' + notes.join('\n- ') + '\n');
   process.exit(0);

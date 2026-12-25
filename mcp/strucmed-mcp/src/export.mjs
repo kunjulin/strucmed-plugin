@@ -11,6 +11,7 @@ import { preview } from './preview.mjs';
 import { buildPackage, renderHtm } from './package.mjs';
 import { walk, isControl } from './formtree.mjs';
 import * as dc from './dictcomment.mjs';
+import { LLM_DEFAULT_MODEL } from './calx-catalog.mjs';
 import { renderSnippets } from './script-snippets.mjs';
 import { bridgeText } from './embed.mjs';
 
@@ -67,7 +68,7 @@ function scriptSection(draft, validation) {
   const ai = validation.ai || [];
   if (!st.formulas && !st.macros) return '';
   const cell = v => String(v === undefined || v === null || v === '' ? '—' : v).replace(/\|/g, '／');
-  const rows = ai.map(x => `| #${x.itemid}${x.name ? ` ${cell(x.name)}` : ''} | ${x.step} | ${cell(x.kind)} | ${cell(x.model !== undefined ? x.model || '（預設）' : x.provider)} | ${cell([...(x.inputs || []).map(i => 'A' + i), ...(x.sources || [])].join('、'))} | ${x.target ? '#' + x.target : '—'} |`);
+  const rows = ai.map(x => `| #${x.itemid}${x.name ? ` ${cell(x.name)}` : ''} | ${x.step} | ${cell(x.kind)} | ${cell(x.model !== undefined ? x.model || `（預設 ${LLM_DEFAULT_MODEL}）` : x.provider)} | ${cell([...(x.inputs || []).map(i => 'A' + i), ...(x.sources || [])].join('、'))} | ${x.target ? '#' + x.target : '—'} |`);
   return `
 ## 計算式與巨集
 - 計算式 ${st.formulas || 0} 個、巨集／LLM 按鈕 ${st.macros || 0} 個（語法依真實 Calx 2.2.8 檢查，）

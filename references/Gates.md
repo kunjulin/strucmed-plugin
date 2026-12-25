@@ -74,6 +74,7 @@ embed 區塊在「### 結構」佔一列（`A5 | 決策支援（embed） | — |
 | A5 | 急診臨床決策支援 | `https://assistantai.cgmh.org.tw/ERCDSS/` | `chtno={chtno}`（病歷號）、`mode=his` | fill | age→C2 | risk_score→C7、suggestion→C8 | assistantai.cgmh.org.tw；載入後 strucmed.context 送病歷號、科別、使用者、門診序號 |
 | C9 | （OPENPANEL「治療指引」） | `https://assistantai.cgmh.org.tw/guideline/` | — | — | — | — | assistantai.cgmh.org.tw；子面板，不送 context |
 
+- 「標題」只供辨識，不會顯示在表單上。使用者要看到標題或說明時，在「### 結構」的 embed 前面另列一個文字區塊並標「可見標題」；沒要求就不加。
 - 寫回欄位（outputs）要先列在「### 結構」：textbox／textarea／numberbox，要進倉儲就綁字典；不能放在群組、彈出片語內，也不能被兩個 embed 寫。
 
 子表單綁定的段落：在「### 結構」照常一列（datatype `textarea`，字典必填），備註寫 `子表單→<範本 ID>`（雙擊時從清單選寫 `子表單→清單選`）；規則見 `references/SubformRules.md` §4。

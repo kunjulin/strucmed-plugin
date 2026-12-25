@@ -286,6 +286,22 @@ test('form_add_area embed：GetData 形狀、key 順序、預設值；outputs �
   assert.match(man, /\| 區塊 #\d+ 臨床決策支援 \| 表單載入時 \| assistantai\.cgmh\.org\.tw \| chtno=\{chtno\}（病歷號）、dept=\{deptNo\}（科別）、mode=his \|/);
 });
 
+test('embed 的 title 不顯示在表單上：可見標題＝前面另加只有標題的文字區塊（FormDesignRules〈嵌入頁面〉）', () => {
+  const { draft_id } = baseDraft();
+  const e = errOf(() => t.form_add_area({ draft_id, ...embedArgs({ visible_title: true }) }));
+  assert.equal(e.code, 'E_UNSUPPORTED_DATATYPE');
+  assert.match(e.message, /不顯示在表單上.*前面加文字區塊/);
+  t.form_add_area({ draft_id, title: '急診臨床決策支援', visible_title: true, return_text: false });
+  t.form_add_area({ draft_id, ...embedArgs({ height: 'fill' }) });
+  const v = t.form_validate({ draft_id });
+  assert.equal(v.valid, true, JSON.stringify(v.errors));
+  const [head, page] = model.toFormJson(store.loadDraft(draft_id), 'test').filter(x => x.itemtype === 'form' || x.itemtype === 'embed').slice(-2);
+  assert.equal(page.itemtype, 'embed');
+  assert.ok(head.item.some(i => i.datatype === 'text' && /急診臨床決策支援/.test(i.datavalue)), '標題在文字區塊');
+  const addArea = TOOL_DEFS.find(x => x.name === 'form_add_area');
+  assert.match(addArea.description, /title 不會顯示在表單上/);
+});
+
 test('form_add_area embed：當下拒絕的錯誤（各 E_EMBED_*），draft 不變', () => {
   const { draft_id, age } = baseDraft();
   const bad = (extra, code) => {

@@ -14,9 +14,32 @@ claude plugin update strucmed@strucmed-marketplace
 
 ---
 
+## 3.28.0（MCP 2.30.0）— 2026-12-25：停用模型與新的預設模型 gemma4_31b
+
+尚未發佈。依據：醫科 2026-12-27 停止 Qwen 系列、`llama3.1:8b`、`gemma3`、`gemma3:12b` 的服務；平台 `TempHtml.js?v=20261225`（strucmed 分支 `claude/gemma4-default`）把預設模型改為 Gemma 4 31B，執行時自動對應舊代號。
+
+- 停用清單（`LLM_SUNSET`）由 qwen 系列擴大到 `gemma3`、`gemma3_12b`、`70b`、`gpt-oss-*` 與閘道模型名稱，日期由 2027-01-01 提前到 2026-12-27。替代代號與平台相同：`gemma4_31b`，原本會思考的用 `tgemma4_31b`（`tqwen3627b` 的後綴保留）；訊息另提醒長文件用 `nemotron35`。
+- 新增或改到的巨集用停用代號：`E_LLM_MODEL_SUNSET`，2026-12-27 起 `E_LLM_MODEL_DEPRECATED`。既有表單沒動到的：一律 `W_LLM_MODEL_SUNSET` 附建議改寫（原本停用日後列 `E_LLM_MODEL_DEPRECATED`）。`LLMvision` 的舊代號也比照，不再回 `E_LLM_MODEL_UNKNOWN`。取消 `W_LLM_MODEL_ALIAS`。
+- 新增 `W_LLM_MODEL_DEFAULT`：沒寫 model 與 LLM 控制項說明預設是 `gemma4_31b`、只經 Gateway；有白名單快取時也檢查預設模型。
+- 沒有 Gateway 時 `LLMvision`／`LLMATTACH` 改為「不送出」（原本改用 `gemma3:12b`）；`LLMvision` 提醒 8 MiB 上限。
+- `llmgateway_models` 的 `aliases` 只列可用代號，另回 `retired_aliases`；`llmgateway_chat_test` 收到停用代號時比照 HIS 端改用替代模型。
+- 規則、agent、skill、README 與範例同步更新。
+
+---
+
+## 3.27.1（MCP 2.29.1）— 2026-12-23：嵌入頁面的標題不再顯示在表單上（說明更正）
+
+尚未發佈。依據：平台 kunjulin/strucmed#374（`TempHtml.js?v=20261223`，LVAIW 2026-12-23 部署，HIS 已實測）拿掉嵌入頁面上方的標題行。plugin 原本的說明寫「顯示在 iframe 上方」，AI 會誤以為設了 `title` 使用者就看得到標題。
+
+- `form_add_area`、`form_update_area` 的說明與錯誤訊息：embed 的 `title` 只供辨識，不顯示在表單上。
+- 規則（`FormDesignRules.md`〈嵌入頁面〉、`EmbedPageContract.md`、`Gates.md`、`form-planner`）：預設不加標題；需求明講要顯示標題或說明時，在 embed 前面另加文字區塊（`visible_title: true`）。
+- schema 的 `title` 說明同步。工具行為與產出的 JSON 沒有改變，既有表單不用改。
+
+---
+
 ## 3.27.0（MCP 2.29.0）— 2026-12-19：與 AI 共同製作個案管理 APP（build-case-app、改版個管計畫）
 
-尚未發佈。`online_case_workspace_update` 需要平台把 `PUT api/v2/cases/workspaces/{id}` 放進 strucmed-mcp 白名單（kunjulin/strucmed 2026-12-19 的 PR），站台未更新前回 403；其餘功能沿用已合併的平台 #349～#352。
+2026-12-20 發佈（strucmed-plugin `v3.27.0`，含 3.25.0、3.26.0）。`online_case_workspace_update` 需要平台把 `PUT api/v2/cases/workspaces/{id}` 放進 strucmed-mcp 白名單（kunjulin/strucmed#353，已合併），站台部署前回 403；其餘功能沿用已合併的平台 #349～#352。
 
 依據：OPAT（門診靜脈抗生素治療）測試計畫的實作經驗：收案表單與每日施打紀錄各走一次 create-form、再建立個管計畫；實測後平台補上收案編號自動帶入、評估表單名稱自動帶入、總覽與個案摘要。這一版把整套流程與樣式寫成 skill，並讓 Claude 可以改版既有個管計畫。
 
@@ -36,7 +59,7 @@ claude plugin update strucmed@strucmed-marketplace
 
 ## 3.26.0（MCP 2.28.0）— 2026-12-19：struNote 個案管理的個管計畫
 
-尚未發佈。對應的平台功能（`api/v2/cases`、struNote `?case`，kunjulin/strucmed#349）尚未合併、尚未部署。
+未單獨發佈，併入 3.27.0 發佈（2026-12-20）。對應的平台功能（`api/v2/cases`、struNote `?case`，kunjulin/strucmed#349）已合併。
 
 依據：個管師需要跨病人的個案清單與收案後的追蹤評估。平台在 struNote 加了個案管理模式；plugin 這一版讓 Claude 可以查看與建立「個管計畫」的設定，其餘（個案清單、成員、病人紀錄）留在 struNote。
 
@@ -55,7 +78,7 @@ claude plugin update strucmed@strucmed-marketplace
 
 ## 3.25.0（MCP 2.27.0）— 2026-12-16：巨集步驟 AIRESULT（病人最近一次 AI 推論結果）
 
-尚未發佈。對應的平台功能（`TempHtml.js` 20261216c、`api/v2/runtime/query/ai-result`，kunjulin/strucmed#344）已合併。
+未單獨發佈，併入 3.27.0 發佈（2026-12-20）。對應的平台功能（`TempHtml.js` 20261216c、`api/v2/runtime/query/ai-result`，kunjulin/strucmed#344）已合併。
 
 依據：HIS 端需要在表單裡帶回病人最近一次 AI 推論結果（醫科 LatestAIResult），再交給 LLM 摘要。平台新增巨集步驟 `AIRESULT(id)`，plugin 這一版讓 `formula_check`／`form_build`／`form_validate` 認得並檢查它。
 

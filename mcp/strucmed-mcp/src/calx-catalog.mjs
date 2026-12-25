@@ -97,8 +97,7 @@ export function classify(name) {
 // ── LLM 模型（TempHtml.js:1438-1530、990-1030）────────────
 // 模型名稱先 toLowerCase；拼錯或已移除的名稱會「靜默」改用預設模型。
 export const LLM_MODELS = {
-  '': 'llama3.1:8b（預設）', tw: 'gemma2', math: 'gemma2', phi4: 'phi4', ph4: 'phi4', gemma3: 'gemma3',
-  gemma3_12b: 'gemma3:12b', medgemma: 'medgemma',
+  '': 'Gemma-4-31b（預設，等同 gemma4_31b，只經 Gateway）', tw: 'gemma2', math: 'gemma2', phi4: 'phi4', ph4: 'phi4', medgemma: 'medgemma',
   // 只經院內 LlmGateway（平台 20261124）：沒有直連端點，站台沒啟用 Gateway 時 LLMQUERY 顯示提示、不送出
   nemotron35: 'Nemotron-3.5-Super-VL（只經 Gateway）', tnemotron35: 'Nemotron-3.5-Super-VL（思考，只經 Gateway）',
   'tnemotron35-low': 'Nemotron-3.5-Super-VL（思考 low，只經 Gateway）', 'tnemotron35-medium': 'Nemotron-3.5-Super-VL（思考 medium，只經 Gateway）',
@@ -107,40 +106,47 @@ export const LLM_MODELS = {
   gemma4_31b: 'Gemma-4-31b（只經 Gateway）', tgemma4_31b: 'Gemma-4-31b（思考，只經 Gateway）',
   'tgemma4_31b-low': 'Gemma-4-31b（思考 low，只經 Gateway）', 'tgemma4_31b-medium': 'Gemma-4-31b（思考 medium，只經 Gateway）',
   'tgemma4_31b-high': 'Gemma-4-31b（思考 high，只經 Gateway）',
-  // 落日模型（LLM_SUNSET）：仍認得，只為了既有表單改版時不變成未知模型；新寫的巨集不得使用
-  qwen332b: 'qwen3:32b（落日）', tqwen332b: 'qwen3:32b（思考，落日）',
-  qwen3627b: 'Qwen3.6:27B（落日）', tqwen3627b: 'Qwen3.6:27B（思考，落日）', 'tqwen3627b-low': 'Qwen3.6:27B（思考 low，落日）',
-  'tqwen3627b-medium': 'Qwen3.6:27B（思考 medium，落日）', 'tqwen3627b-high': 'Qwen3.6:27B（思考 high，落日）'
 };
-// 落日模型（院方決定 2026-11-19）：qwen 系列院方建議不採用，LlmGateway 於 SUNSET_DATE 下架。
-//   - 下架日之前：本次新增／修改的巨集 → E_LLM_MODEL_SUNSET；原表單既有、沒動到的 → W_LLM_MODEL_SUNSET（validate.mjs）
-//   - 下架日（台灣時間 00:00）起：一律視為已下架 → E_LLM_MODEL_DEPRECATED
-// 要調整日期或替代寫法只改這裡。replace：別名 → 建議的替代別名
+// 沒寫 model、LLM 控制項（action2）、拼錯的名稱實際使用的代號（平台 TempHtml.js LLM_DEFAULT_MODEL、attachbox.js VISION_DEFAULT，20261225）
+export const LLM_DEFAULT_MODEL = 'gemma4_31b';
+export const LLM_DEFAULT_RUNTIME_VER = '20261225';
+// 停用模型：醫科 2026-12-27 停止 Qwen 系列、llama3.1:8b、gemma3、gemma3:12b 的服務（gpt-oss 等更早的代號原本就導向 Qwen）。
+//   - 仍認得這些代號（不是未知模型），只為了讀既有表單時給出改寫建議
+//   - 本次新增／修改的巨集 → 停用日之前 E_LLM_MODEL_SUNSET，停用日（台灣時間 00:00）起 E_LLM_MODEL_DEPRECATED
+//   - 原表單既有、沒動到的 → 一律 W_LLM_MODEL_SUNSET（validate.mjs）：平台 20261225 起執行時自動改用 replace 的代號，不改也能執行
+// 要調整日期或替代寫法只改這裡。replace：代號 → 替代代號，與平台 TempHtml.js llmModelCode() 相同
 export const LLM_SUNSET = {
-  date: '2027-01-01',
-  family: 'qwen 系列',
-  gateway_models: ['Qwen3.6:27B', 'qwen3:32b'],
+  date: '2026-12-27',
+  family: 'Qwen 系列、llama3.1:8b、gemma3、gemma3:12b',
+  gateway_models: ['Qwen3.6:27B', 'qwen3:32b', 'llama3.1:8b-instruct-q8_0', 'gemma3:latest', 'gemma3:12b'],
   replace: {
-    qwen3627b: 'nemotron35', qwen332b: 'nemotron35',
-    tqwen3627b: 'tnemotron35', 'tqwen3627b-low': 'tnemotron35-low', 'tqwen3627b-medium': 'tnemotron35-medium', 'tqwen3627b-high': 'tnemotron35-high',
-    tqwen332b: 'tnemotron35'
+    gemma3: 'gemma4_31b', gemma3_12b: 'gemma4_31b',
+    qwen3627b: 'gemma4_31b', qwen332b: 'gemma4_31b', qwen3a3b: 'gemma4_31b', '70b': 'gemma4_31b',
+    tqwen3627b: 'tgemma4_31b', 'tqwen3627b-low': 'tgemma4_31b-low', 'tqwen3627b-medium': 'tgemma4_31b-medium', 'tqwen3627b-high': 'tgemma4_31b-high',
+    tqwen332b: 'tgemma4_31b', tqwen3a3b: 'tgemma4_31b',
+    ...Object.fromEntries(['gpt-oss-120b', 'gpt-oss-20b'].flatMap(b => ['', '-low', '-medium', '-high'].map(s => [b + s, 'tgemma4_31b'])))
   }
 };
-// 下架日是否已到（now 可由 policy.now 帶入，測試用；預設現在時間）
+// LLMATTACH 另外認得閘道的模型名稱寫法（平台 attachbox.js RETIRED_MODELS、RETIRED_THINKING）
+const ATTACH_RETIRED = /^(gemma3([_:].*)?|t?qwen3.*|70b|llama3\.1.*|gpt-oss.*)$/;
+const ATTACH_RETIRED_THINKING = /^(tqwen3.*|gpt-oss-.*)$/;
+// 停用日是否已到（now 可由 policy.now 帶入，測試用；預設現在時間）
 export function sunsetPassed(now) {
   const t = now ? new Date(now).getTime() : Date.now();
   return t >= Date.parse(`${LLM_SUNSET.date}T00:00:00+08:00`);
 }
-// 別名（已套用 LLM_ALIASES）或閘道模型 id 是否為落日模型；回 { replacement } 或 null
-export function sunsetModel(name) {
+// 代號或閘道模型 id 是否為停用模型；回 { replacement } 或 null。
+// LLMvision 沒有思考版（一律 gemma4_31b）；LLMATTACH 有 tgemma4_31b，但沒有強度後綴
+export function sunsetModel(name, fn = 'LLMQUERY') {
   const m = String(name || '').toLowerCase();
   if (!m) return null;
-  if (LLM_SUNSET.replace[m]) return { replacement: LLM_SUNSET.replace[m] };
-  if (LLM_SUNSET.gateway_models.some(g => g.toLowerCase() === m)) return { replacement: 'nemotron35' };
-  return null;
+  if (fn === 'LLMATTACH') return ATTACH_RETIRED.test(m) ? { replacement: (ATTACH_RETIRED_THINKING.test(m) ? 't' : '') + LLM_DEFAULT_MODEL } : null;
+  const to = Object.hasOwn(LLM_SUNSET.replace, m) ? LLM_SUNSET.replace[m] : LLM_SUNSET.gateway_models.some(g => g.toLowerCase() === m) ? LLM_DEFAULT_MODEL : null;
+  if (!to) return null;
+  return { replacement: fn === 'LLMvision' ? LLM_DEFAULT_MODEL : to };
 }
 // 只掛在 LlmGateway 的模型代號（平台 TempHtml.js LLM_GATEWAY_ONLY_MODELS、attachbox.js GATEWAY_VISION_MODELS）：
-// 沒有 Gateway 的站台 LLMQUERY 不送出，LLMvision／LLMATTACH 改用預設 gemma3:12b；請求上限見 GATEWAY_MODEL_MAX_BYTES
+// 沒有 Gateway 的站台不送出、顯示提示（LLMvision／LLMATTACH 自平台 20261225 起也是；之前改用 gemma3:12b）；請求上限見 GATEWAY_MODEL_MAX_BYTES
 export const GATEWAY_ONLY_MODELS = ['nemotron35', 'tnemotron35', 'tnemotron35-low', 'tnemotron35-medium', 'tnemotron35-high',
   'gemma4_31b', 'tgemma4_31b', 'tgemma4_31b-low', 'tgemma4_31b-medium', 'tgemma4_31b-high'];
 // Gateway 模型的請求本體上限（平台 attachbox.js GATEWAY_MODEL_TRAITS；Nemotron 上游 8 MiB，2026-11-17 實測；Gemma 4 31B 掛在同一個上游）
@@ -165,20 +171,17 @@ export function thinkingParams(gatewayModel, thinking, effort) {
   }
   return body;
 }
-// 舊別名（20260103 收斂政策後導向 qwen3:32b；qwen 系列已列落日 → 同樣回報 LLM_SUNSET）
-export const LLM_ALIASES = {
-  '70b': 'qwen332b', qwen3a3b: 'qwen332b', tqwen3a3b: 'tqwen332b',
-  ...Object.fromEntries(['gpt-oss-120b', 'gpt-oss-20b'].flatMap(b => ['', '-low', '-medium', '-high'].map(s => [b + s, 'tqwen332b'])))
-};
+// 停用模型之外的別名（TempHtml.js llmModelCode）
+export const LLM_ALIASES = { phi4: 'ph4' };
 // 已移除，會落回預設模型（20260905）
 export const LLM_REMOVED = ['medgemma:27b', 'gemma3_27b'];
-export const VISION_MODELS = { '': 'gemma3:12b（預設）', gemma3: 'gemma3', gemma3_12b: 'gemma3:12b', medgemma: 'medgemma:4b_vision',
+export const VISION_MODELS = { '': 'Gemma-4-31b（預設，等同 gemma4_31b，只經 Gateway）', medgemma: 'medgemma:4b_vision',
   nemotron35: 'Nemotron-3.5-Super-VL（不思考，只經 Gateway）', gemma4_31b: 'Gemma-4-31b（不思考，只經 Gateway）' };
 export const ASR_PROVIDERS = ['ASUS'];
 // 已下架的語音服務（院內 QWEN 語音服務 2026-10 底下架）：回 E_ASR_PROVIDER 並說明原因
 export const ASR_REMOVED = { QWEN: '已於 2026-10 底下架' };
 // LLMATTACH 的模型代號（平台 web/js/attachbox.js VISION_MODELS＋GATEWAY_VISION_MODELS）：LLMvision 的代號再加 tnemotron35、tgemma4_31b（思考）。
-// 不在表內的名稱不會被改成預設——經 LlmGateway 時原樣當模型 id 送出，直連時才改用預設；院外站台一律用使用者在「LLM 服務設定」選的模型
+// 停用模型以外、不在表內的名稱不會被改成預設——經 LlmGateway 時原樣當模型 id 送出，直連時不送出；院外站台一律用使用者在「LLM 服務設定」選的模型
 export const ATTACH_MODELS = { ...VISION_MODELS, tnemotron35: 'Nemotron-3.5-Super-VL（思考，只經 Gateway）', tgemma4_31b: 'Gemma-4-31b（思考，只經 Gateway）' };
 // 附件容器可放入的類型（控制項 JSON 的 attachkinds，逗號分隔；沒有這個欄位的舊容器只收影像）
 export const ATTACH_KINDS = ['image', 'pdf', 'sheet', 'text', 'audio'];

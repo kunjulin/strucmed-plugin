@@ -129,7 +129,7 @@
       "properties": {
         "itemtype": { "const": "embed" },
         "itemid": { "type": "string", "pattern": "^\\d+$" },
-        "title": { "type": "string", "description": "iframe 上方的標題" },
+        "title": { "type": "string", "description": "區塊名稱：編輯器辨識與 iframe 的 title 屬性，不顯示在表單上；可見標題另加文字區塊" },
         "url": { "type": "string", "pattern": "^https://", "description": "嵌入頁網址（https、院內主機，可含固定 query；不可含 {…} 與帳密）" },
         "params": {
           "type": "object",

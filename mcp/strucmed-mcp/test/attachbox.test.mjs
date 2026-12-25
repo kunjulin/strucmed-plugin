@@ -110,7 +110,8 @@ test('LLMATTACH：語法、目標、容器來源、AI 資料流', () => {
   const { draft_id, a1, box, out } = baseDraft();
   const ctx = { controls: controlsOf(draft_id) };
   let r = lint.lintMacro(`LLMATTACH(${out},"請將附件內容摘要輸出", "", "${box}")`, ctx);
-  assert.deepEqual(codes(r), []);
+  assert.deepEqual(codes(r), ['W_LLM_MODEL_DEFAULT'], '沒有指定模型：說明預設是 gemma4_31b');
+  assert.match(r.findings[0].message, /平台預設是 gemma4_31b（Gemma-4-31b/);
   assert.deepEqual(r.targets, [String(out)]);
   assert.equal(r.ai.length, 1);
   assert.equal(r.ai[0].kind, 'LLMATTACH');
@@ -124,20 +125,20 @@ test('LLMATTACH：語法、目標、容器來源、AI 資料流', () => {
   const b2 = t.form_add_control({ draft_id, area_itemid: a1, control: { datatype: 'attachbox', attach_kinds: 'sheet,text' } }).itemid;
   const ctx2 = { controls: controlsOf(draft_id) };
   for (const s of [`"${box},${b2}"`, `${box},${b2}`, `"${box} ${b2}"`]) {
-    r = lint.lintMacro(`LLMATTACH(${out},"x","",${s})`, ctx2);
+    r = lint.lintMacro(`LLMATTACH(${out},"x","medgemma",${s})`, ctx2);
     assert.deepEqual(codes(r), [], s);
     assert.deepEqual(r.ai[0].attachments.map(b => b.itemid), [box, b2], s);
   }
   // 錯誤：參數不足、目標型別、容器 id 不是數字、不是容器、不存在、後面有多餘文字
   assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out})`, ctx2)), ['E_MACRO_SYNTAX']);
   assert.ok(codes(lint.lintMacro(`LLMATTACH(${box},"x")`, ctx2)).includes('E_MACRO_TARGET_TYPE'));
-  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","",A${box})`, ctx2)), ['E_ATTACH_SOURCE']);
-  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","","${out}")`, ctx2)), ['E_ATTACH_SOURCE']);
-  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","","99")`, ctx2)), ['E_REF_BROKEN']);
+  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","medgemma",A${box})`, ctx2)), ['E_ATTACH_SOURCE']);
+  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","medgemma","${out}")`, ctx2)), ['E_ATTACH_SOURCE']);
+  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x","medgemma","99")`, ctx2)), ['E_REF_BROKEN']);
   assert.ok(codes(lint.lintMacro(`LLMATTACH(${out},"x") + 1`, ctx2)).includes('E_MACRO_TRAILING'));
   // 表單沒有容器
   const none = new Map([[String(out), ctx2.controls.get(String(out))]]);
-  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x")`, { controls: none })), ['E_ATTACH_SOURCE']);
+  assert.deepEqual(codes(lint.lintMacro(`LLMATTACH(${out},"x")`, { controls: none })), ['E_ATTACH_SOURCE', 'W_LLM_MODEL_DEFAULT']);
   // 大小寫錯
   assert.ok(codes(lint.lintMacro(`Llmattach(${out},"x")`, ctx2)).includes('E_MACRO_STEP_CASE'));
   // 提示詞帶識別資料照樣警告
@@ -149,15 +150,22 @@ test('LLMATTACH 的模型：內建代號、原樣送出的名稱、Gateway 白�
   const textOnly = t.form_add_control({ draft_id, area_itemid: a1, control: { datatype: 'attachbox', attach_kinds: 'sheet,text,audio' } }).itemid;
   const controls = controlsOf(draft_id);
   const run = (model, policy, src = box) => lint.lintMacro(`LLMATTACH(${out},"x",${model},"${src}")`, { controls, policy });
-  assert.deepEqual(codes(run('"gemma3_12b"')), []);
+  // 停用模型（2026-12-27）：巨集代號與閘道的模型名稱都認得，附替代寫法，不當成未知名稱
+  for (const [m, to] of [['gemma3_12b', 'gemma4_31b'], ['gemma3', 'gemma4_31b'], ['gemma3:12b', 'gemma4_31b'], ['llama3.1:8b-instruct-q8_0', 'gemma4_31b'],
+    ['Qwen3.6:27B', 'gemma4_31b'], ['tqwen3627b-low', 'tgemma4_31b'], ['gpt-oss-20b', 'tgemma4_31b']]) {
+    const x = run(`"${m}"`, { now: '2026-12-26T00:00:00+08:00' });
+    assert.deepEqual(codes(x), ['E_LLM_MODEL_SUNSET'], m);
+    assert.equal(x.findings[0].replacement, to, m);
+    assert.equal(x.ai[0].model, m, 'AI 資料流照實列出');
+  }
   assert.deepEqual(codes(run('"medgemma"')), []);
   let r = run('"some-new-model"');
   assert.deepEqual(codes(r), ['W_LLM_MODEL_PASSTHROUGH'], '不在代號表不是錯誤：經 Gateway 原樣送出');
   assert.equal(r.ai[0].model, 'some-new-model');
   assert.ok(codes(run('gemma3')).includes('E_LLM_MODEL_UNQUOTED'));
   // Gateway 白名單快取：原樣送出的名稱要完全相同；內建代號對應到閘道模型
-  const gateway_models = [{ id: 'gemma3:12b', status: 'active', vision: true }, { id: 'Vision-A', status: 'active', vision: true }, { id: 'Text-B', status: 'active', vision: false }, { id: 'Old-C', status: 'deprecated', vision: true }];
-  assert.deepEqual(codes(run('""', { gateway_models })), []);
+  const gateway_models = [{ id: 'Gemma-4-31b', status: 'active', vision: true }, { id: 'Vision-A', status: 'active', vision: true }, { id: 'Text-B', status: 'active', vision: false }, { id: 'Old-C', status: 'deprecated', vision: true }];
+  assert.deepEqual(codes(run('""', { gateway_models })), ['W_LLM_MODEL_DEFAULT']);
   assert.deepEqual(codes(run('"Vision-A"', { gateway_models })), ['W_LLM_MODEL_PASSTHROUGH']);
   assert.ok(codes(run('"vision-a"', { gateway_models })).includes('E_LLM_MODEL_NOT_ON_GATEWAY'), '大小寫不同就不是同一個模型');
   assert.ok(codes(run('"Old-C"', { gateway_models })).includes('E_LLM_MODEL_DEPRECATED'));
@@ -168,7 +176,7 @@ test('LLMATTACH 的模型：內建代號、原樣送出的名稱、Gateway 白�
   assert.ok(codes(r).includes('W_LLM_MODEL_NO_VISION') && !codes(r).includes('E_LLM_MODEL_NO_VISION'));
   assert.ok(r.findings.every(f => !('novision' in f)));
   // 本院允許清單
-  assert.ok(codes(run('"gemma3"', { llm_models: ['gemma3_12b'] })).includes('E_LLM_MODEL_POLICY'));
+  assert.ok(codes(run('"medgemma"', { llm_models: ['gemma4_31b'] })).includes('E_LLM_MODEL_POLICY'));
   // Nemotron 3.5 Super VL（attachbox.js GATEWAY_VISION_MODELS，20261124）：內建代號、只經 Gateway、8 MiB
   for (const m of ['nemotron35', 'tnemotron35']) {
     r = run(`"${m}"`);
@@ -193,7 +201,7 @@ test('ATTACHTRANSCRIBE、ATTACHTEXT、ATTACHCOUNT', () => {
   assert.deepEqual(codes(lint.lintMacro('ATTACHTRANSCRIBE()', ctx)), [], '省略＝所有容器');
   assert.deepEqual(codes(lint.lintMacro(`ATTACHTRANSCRIBE(${out})`, ctx)), ['E_ATTACH_SOURCE']);
   // ATTACHTEXT 放在 LLMQUERY 的提示詞：列進 AI 資料流的來源
-  r = lint.lintMacro(`LLMQUERY(${out}, CONCAT("只根據下列內容回答，無資料時回答 not available：", ATTACHTEXT(${box})), "gemma3")`, ctx);
+  r = lint.lintMacro(`LLMQUERY(${out}, CONCAT("只根據下列內容回答，無資料時回答 not available：", ATTACHTEXT(${box})), "gemma4_31b")`, ctx);
   assert.ok(!codes(r).some(c => c.startsWith('E_')), JSON.stringify(r.findings));
   assert.match(r.ai[0].sources.join('｜'), /ATTACHTEXT\(\)：附件容器內/);
   // 計算式：ATTACHCOUNT 可以，ATTACHTEXT 不行；第一個參數要是容器

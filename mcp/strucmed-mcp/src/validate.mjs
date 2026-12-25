@@ -432,8 +432,8 @@ export function validateDraft(draft, dictIndex, policy = {}) {
           ...(lb && { bridge: embed.resolveBridge(lb, policy.embed_apps) }) });
       }
       if (f.level === 'warn') warn(f.code, `#${c.itemid}：${f.message}`, c.itemid);
-      // 落日模型：原表單既有、這次沒動到的巨集只提醒（改版不擋）；新增或改到的照 error
-      else if (f.code === 'E_LLM_MODEL_SUNSET' && !sFresh) warn('W_LLM_MODEL_SUNSET', `#${c.itemid}：${f.message}（原表單既有：這次沒有改到這個巨集所以只提醒，下架日前請改版換掉）`, c.itemid);
+      // 停用模型：原表單既有、這次沒動到的巨集只提醒並附替代寫法（改版不擋，停用日前後都一樣）；新增或改到的照 error
+      else if (f.sunset && !sFresh) warn('W_LLM_MODEL_SUNSET', `#${c.itemid}：${f.message}（原表單既有：這次沒有改到這個巨集所以只提醒，建議改版時一併換掉）`, c.itemid);
       else report(sFresh, f.code, `#${c.itemid}：${f.message}`, c.itemid);
     }
     if (noPatient) {

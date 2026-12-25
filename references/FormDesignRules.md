@@ -56,14 +56,15 @@
 
 | 參數（`form_add_area` type `embed`） | 規則（與站台編輯器、runtime 同一套；錯誤碼相同） |
 |---|---|
-| `title` | iframe 上方的標題（選用） |
+| `title` | 區塊名稱（選用）：只用於編輯器與草案辨識、iframe 的 `title` 屬性，**不會顯示在表單上**（平台 `TempHtml.js?v=20261223`，院內 2026-12-23 部署；之前會畫在 iframe 上方）。要讓使用者看到標題見下方「可見標題」 |
 | `url` | **https**（`E_EMBED_SCHEME`）、主機在院內範圍 `*.cgmh.org.tw`、`*.cgmf.org.tw`、`*.cgmh.me`、10/8、172.16/12、192.168/16、localhost（`E_EMBED_HOST`；只看網址的主機字串、不做 DNS）；完整網址、不含帳密（`E_EMBED_URL`）；網址本身不可含 `{…}` 或身分證號樣式（`E_EMBED_PII`） |
 | `params` | 附加到 query 的 `{ 名稱: 值 }`：值只能是 `{chtno}`（病歷號）、`{deptNo}`（科別）、`{user}`（使用者）、`{opdno}`（門診序號）或常數；名稱只能英數字、`_`、`-`、`.`，不可像身分證號或姓名（`idno`、`pid`、`name`、`ptname`、`patientName`、`username`…）→ `E_EMBED_PII`。沒有身分證號、姓名的占位符 |
-| `height` | `"fill"` 或像素 100～4000，預設 600（`E_EMBED_HEIGHT`）；一張表單最多一個 `"fill"`（`E_EMBED_FILL`）。**iframe 不會隨嵌入頁內容長高**：`"fill"` 以表單的捲動區量測，只有嵌入頁時剛好填滿、外層不出現捲軸，表單還有其他內容時嵌入區塊（含標題）剛好一個畫面高（平台 `TempHtml.js?v=20261125`）；整頁型 APP（多欄、內容超過一個畫面）用 `"fill"`，小工具才給像素（`EmbedPageContract.md` §3）；需求沒講就問，不要自己挑一個像素值 |
+| `height` | `"fill"` 或像素 100～4000，預設 600（`E_EMBED_HEIGHT`）；一張表單最多一個 `"fill"`（`E_EMBED_FILL`）。**iframe 不會隨嵌入頁內容長高**：`"fill"` 以表單的捲動區量測，只有嵌入頁時剛好填滿、外層不出現捲軸，表單還有其他內容時先扣掉其他內容的高度，剩不到 300px 才改成嵌入區塊剛好一個畫面高（平台 `TempHtml.js?v=20261125`）；整頁型 APP（多欄、內容超過一個畫面）用 `"fill"`，小工具才給像素（`EmbedPageContract.md` §3）；需求沒講就問，不要自己挑一個像素值 |
 | `inputs` | 表單 → 嵌入頁 `{ key: itemid }`，載入時以 `strucmed.context.values` 送出；欄位必須存在且參與計算（`E_EMBED_INPUT`） |
 | `outputs` | 嵌入頁 → 表單 `{ key: itemid }`：欄位必須存在（`E_EMBED_OUTPUT_MISSING`）、不是 embed（`E_EMBED_OUTPUT_EMBED`）、不在彈出片語或群組控制項內（`E_EMBED_OUTPUT_GROUP`）；多個 embed 不可寫同一欄（`E_EMBED_OUTPUT_DUP`） |
 | key 格式 | `inputs`／`outputs` 的 key 只能是英數字、`_`、`-`，值是欄位 ID（`E_EMBED_MAP`；呼叫端可寫 `12`、`"12"` 或 `"A12"`，存成數字） |
 
+- **可見標題**：預設不加（嵌入頁通常有自己的標題列，多一行只會占掉高度）。需求明講要在嵌入頁上方顯示標題或說明時，在 embed **前面**另加一個文字區塊：`{ type: "form", title: "急診臨床決策支援", visible_title: true, return_text: false }`；`visible_title` 不能用在 embed。只有標題的文字區塊會列 `W_EMPTY_AREA`，屬預期，不必為了消掉它加控制項。
 - 建置順序：`outputs` 的欄位常在區塊之後才建，`E_EMBED_OUTPUT_MISSING`／`E_EMBED_INPUT` 先延後（回傳 `pending`），建好欄位後 `form_update_area(itemid, outputs: {...})` 補上；其他 `E_EMBED_*` 當下拒絕、draft 不變。`form_update_area` 的 `url`、`params`、`height`、`inputs`、`outputs` 整項取代。
 - 寫回欄位用 `textbox`／`textarea`／`numberbox`（數字欄位收到非數字會被 runtime 拒絕）；要進倉儲就綁字典。被 `inputs`／`outputs` 參照的欄位不能 `form_remove_control`（先改 embed）。
 - runtime：表單載入後送 `strucmed.context`（**病歷號、科別、使用者、門診序號**，加 `inputs` 欄位值），只接受來源等於 `url` 的 `strucmed.result`（欄位值放在 `data`：`{ type: 'strucmed.result', data: { key: 值 } }`；嵌入頁送 `strucmed.ready` 時表單重送 context；完整形狀見 `EmbedPageContract.md` §1）；寫回只把值放進控制項、不會存檔；嵌入頁本身不進 HIS 文字輸出與紀錄 XML。`authread` 不允許顯示時不載入 iframe。
